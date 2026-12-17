@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Notzy
+GenericName=Text Editor
+Comment=Windows-style notepad for Linux: tabs, auto-save, never loses unsaved text
+Keywords=notepad;text;editor;notes;windows;tabs;autosave;
+Exec=notzy %F
+Icon=notzy
+Terminal=false
+Categories=Utility;TextEditor;Qt;
+MimeType=text/plain;
+StartupWMClass=notzy
