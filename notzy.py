@@ -4,6 +4,7 @@
 Every tab, saved or not, is written to ~/.local/share/notzy/session and comes
 back when Notzy starts again. Closing the window never asks to save.
 """
+import hashlib
 import json
 import os
 import sys
@@ -27,7 +28,8 @@ APP = "notzy"
 DATA = Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local/share")) / APP
 SESSION = DATA / "session"
 SESSION_FILE = SESSION / "session.json"
-SOCKET_NAME = f"{APP}-{os.getuid()}"
+# one instance per data folder, so a separate XDG_DATA_HOME gets its own window
+SOCKET_NAME = f"{APP}-{os.getuid()}-{hashlib.sha1(str(DATA).encode()).hexdigest()[:8]}"
 
 # ---------------------------------------------------------------- i18n
 STRINGS = {

@@ -8,6 +8,10 @@
 
 > **A Windows 11 Notepad alternative for Linux.** Tabs, a session that is saved as you type, and unsaved text that is still there after you close the window, log out or reboot. One Python file, no account, no cloud. Looks at home on KDE Plasma with a translucent, blurred background.
 
+![Notzy, a Windows-style notepad for Linux, with tabs and a translucent blurred background on KDE Plasma](docs/screenshot.png)
+
+**Contents:** [Why Notzy](#why-notzy) · [Features](#features) · [Requirements](#requirements) · [Installation](#installation) · [Usage](#usage) · [Keyboard shortcuts](#keyboard-shortcuts) · [Where your text is stored](#where-your-text-is-stored) · [Blur on KDE Plasma](#blur-on-kde-plasma) · [FAQ](#faq) · [License](#license)
+
 ---
 
 ## Why Notzy
