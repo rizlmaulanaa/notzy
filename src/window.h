@@ -16,10 +16,13 @@ class QLineEdit;
 class QLabel;
 class QToolButton;
 class QCheckBox;
+class QSyntaxHighlighter;
 
 class Editor : public QPlainTextEdit {
   public:
-    Editor(const QString &text, const QFont &font, bool wrap);
+    Editor(const QString &text, const QFont &font, bool wrap, bool formatting);
+    void setFormatting(bool enabled);
+    void toggleFormat(const QString &marker);
     QJsonObject deferred;
     QString heading;
     bool pinned = false;
@@ -32,6 +35,9 @@ class Editor : public QPlainTextEdit {
     int characters(int start, int end) const;
 
   private:
+    bool formatting;
+    QSyntaxHighlighter *preview = nullptr;
+    void checkFormatting(QStringView text);
     QList<int> pairs;
     void track(int pos, int removed, int added);
 };
@@ -41,7 +47,7 @@ struct Preferences {
     QFont editorFont{"Noto Sans Mono", 11};
     int opacity = 55, titleWords = 2, titleLength = 14, tabWidth = 4, padding = 6, autosave = 800;
     int width = 887, height = 505;
-    bool translucent = true, wrap = true, showStatus = true;
+    bool translucent = true, wrap = true, showStatus = true, formatting = true;
     bool autoTitles = true, rememberRecent = true, onTop = false;
     bool restoreSession = true, rememberSize = true;
     static Preferences fromJson(const QJsonObject &data);

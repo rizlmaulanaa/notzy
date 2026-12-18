@@ -3,12 +3,13 @@
 #include <QtWidgets>
 #include <cmath>
 
-Editor::Editor(const QString &text, const QFont &font, bool wrap)
-    : key(QUuid::createUuid().toString(QUuid::Id128)) {
+Editor::Editor(const QString &text, const QFont &font, bool wrap, bool enableFormatting)
+    : key(QUuid::createUuid().toString(QUuid::Id128)), formatting(enableFormatting) {
     setFrameShape(NoFrame);
     setFont(font);
     setLineWrapMode(wrap ? WidgetWidth : NoWrap);
     setPlainText(text);
+    checkFormatting(text);
     for (int i = 0; i < text.size(); ++i)
         if (text[i].isHighSurrogate())
             pairs.append(i);
@@ -38,6 +39,7 @@ void Editor::track(int start, int removed, int added) {
     c.setPosition(start);
     c.setPosition(qMin(start + added, document()->characterCount() - 1), QTextCursor::KeepAnchor);
     auto inserted = c.selectedText();
+    checkFormatting(inserted);
     for (int i = 0; i < inserted.size(); ++i)
         if (inserted[i].isHighSurrogate())
             pairs.insert(index++, start + i);
@@ -222,7 +224,7 @@ Editor *Window::at(int i) const { return static_cast<Editor *>(tabs->tabData(i).
 Editor *Window::current() const { return at(tabs->currentIndex()); }
 
 Editor *Window::newTab(const QString &text, const QString &path, bool select) {
-    auto ed = new Editor(text, prefs.editorFont, prefs.wrap);
+    auto ed = new Editor(text, prefs.editorFont, prefs.wrap, prefs.formatting);
     updateTabWidth(ed);
     ed->path = path;
     ed->viewport()->installEventFilter(this);

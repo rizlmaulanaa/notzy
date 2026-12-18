@@ -173,6 +173,21 @@ void Window::buildMenus() {
         current()->insertPlainText(QDateTime::currentDateTime().toString("HH:mm dd/MM/yyyy"));
     });
     menu->addSeparator();
+    auto format = [&](QString key, QString shortcut, QString marker, QString icon) {
+        auto action = add(
+            key, shortcut,
+            [this, marker] {
+                if (auto ed = current(); ed && !findBar->isAncestorOf(QApplication::focusWidget()))
+                    ed->toggleFormat(marker);
+            },
+            icon);
+        action->setEnabled(prefs.formatting);
+    };
+    format("bold", "Ctrl+B", "*", "format-text-bold");
+    format("italic", "Ctrl+I", "_", "format-text-italic");
+    format("underline", "Ctrl+U", "++", "format-text-underline");
+    format("inline_code", "Ctrl+E", "'", "format-text-code");
+    menu->addSeparator();
     add(
         "font", "",
         [this] {

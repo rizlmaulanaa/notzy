@@ -17,6 +17,23 @@ A lightweight text editor for Linux built with C++17 and Qt 6 Widgets. Open a ta
 - Use UTF-8 with or without BOM, UTF-16 LE/BE with BOM, Windows-1252 or Latin-1. The status bar shows the detected encoding and line endings.
 - Adjust background opacity, switch word wrap and the status bar on or off, and choose English or Bahasa Indonesia.
 
+## Inline formatting
+
+Type a pair of markers around text, or select text and choose a format from **Edit**.
+
+| Style | Shortcut | Example |
+| --- | --- | --- |
+| Bold | `Ctrl+B` | `*important*` |
+| Italic | `Ctrl+I` | `_example_` |
+| Underline | `Ctrl+U` | `++Friday++` |
+| Inline code | `Ctrl+E` | `'ls'` or `'git status'` |
+
+Single quotes display commands in a monospace font with a shaded background. Commands are never executed. Other markers inside the quotes are literal. Apostrophes in words like `don't` stay unchanged.
+
+With no selection, a shortcut inserts a pair of markers. Type your text and press the same shortcut to move past the closing marker. On selected text the shortcut toggles the markers for each line.
+
+The markers remain visible and are part of the plain text you copy, search and save. To turn off previews and shortcuts, uncheck **Inline formatting** under **View → Settings → Editor**. This leaves the document unchanged.
+
 ## Settings
 
 Choose **View → Settings** or press **Ctrl+,**. Notzy builds the settings page only when you open it and releases it when you return to the editor. Choose **Apply** to save changes. The back arrow, **Cancel** and **Esc** discard pending changes.

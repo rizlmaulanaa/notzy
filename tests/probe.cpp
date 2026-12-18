@@ -430,6 +430,144 @@ static void checkSearchAndRecent(const QString &dir) {
     }
 }
 
+static QTextCharFormat displayedFormat(Editor *ed, int pos) {
+    auto block = ed->document()->findBlock(pos);
+    CHECK(block.isValid() && block.layout());
+    const int offset = pos - block.position();
+    for (const auto &range : block.layout()->formats())
+        if (range.start <= offset && offset < range.start + range.length)
+            return range.format;
+    return {};
+}
+
+static void checkFormatting(const QString &dir) {
+    CHECK(QDir().mkpath(dir));
+    auto path = dir + "/formatted.md";
+    QString error;
+    const QString text = "*tebal* _miring_ ++garis bawah++ *_gabung_* snake_case_id";
+    CHECK(atomicWrite(path, text.toUtf8(), error));
+    auto space = [](Editor *ed) {
+        QKeyEvent event(QEvent::KeyPress, Qt::Key_Space, Qt::NoModifier, " ");
+        QApplication::sendEvent(ed, &event);
+    };
+    {
+        Window w(dir);
+        w.show();
+        w.activateWindow();
+        CHECK(w.open(path));
+        auto ed = w.current();
+        waitMs(80);
+        CHECK(!ed->dirty() && !ed->document()->isUndoAvailable());
+        CHECK(displayedFormat(ed, 2).fontWeight() == QFont::Bold);
+        CHECK(displayedFormat(ed, text.indexOf("miring")).fontItalic());
+        CHECK(displayedFormat(ed, text.indexOf("garis")).fontUnderline());
+        const auto combined = displayedFormat(ed, text.indexOf("gabung"));
+        CHECK(combined.fontItalic() && combined.fontWeight() == QFont::Bold);
+        CHECK(!displayedFormat(ed, text.indexOf("case")).fontItalic());
+        CHECK(ed->toPlainText() == text);
+        ed->moveCursor(QTextCursor::End);
+        ed->insertPlainText("\n'ls'");
+        CHECK(ed->toPlainText().endsWith("\n'ls'"));
+        CHECK(w.save(ed));
+        QFile f(path);
+        CHECK(f.open(QIODevice::ReadOnly) && f.readAll() == (text + "\n'ls'").toUtf8());
+
+        auto draft = w.newTab();
+        draft->insertPlainText("'ls");
+        waitMs(40);
+        CHECK(!displayedFormat(draft, 1).fontFixedPitch());
+        draft->insertPlainText("'");
+        CHECK(displayedFormat(draft, 1).fontFixedPitch());
+        CHECK(displayedFormat(draft, 2).background().style() != Qt::NoBrush);
+        CHECK(!displayedFormat(draft, 3).fontFixedPitch());
+        draft->undo();
+        // Qt can coalesce the whole word and closing quote into a single undo step.
+        CHECK(draft->toPlainText().isEmpty() || draft->toPlainText() == "'ls");
+        if (!draft->document()->isEmpty())
+            CHECK(!displayedFormat(draft, 1).fontFixedPitch());
+        draft->redo();
+        CHECK(displayedFormat(draft, 1).fontFixedPitch());
+        draft->insertPlainText(" don't can't 'git status' 'echo *test*' *ok* \\'literal\\' ");
+        auto fmt = [draft](const QString &word) {
+            auto index = draft->toPlainText().indexOf(word);
+            CHECK(index >= 0);
+            return displayedFormat(draft, index);
+        };
+        CHECK(!fmt("can").fontFixedPitch() && !fmt("literal").fontFixedPitch());
+        CHECK(fmt("status").fontFixedPitch());
+        CHECK(fmt("test").fontFixedPitch() && fmt("test").fontWeight() != QFont::Bold);
+        CHECK(fmt("ok").fontWeight() == QFont::Bold);
+        draft->selectAll();
+        draft->insertPlainText("ls -la");
+        draft->selectAll();
+        QKeyEvent code(QEvent::KeyPress, Qt::Key_E, Qt::ControlModifier);
+        QApplication::sendEvent(draft, &code);
+        CHECK(draft->toPlainText() == "'ls -la'" && fmt("ls").fontFixedPitch());
+        w.findChild<QAction *>("inline_code")->trigger();
+        CHECK(draft->toPlainText() == "ls -la" && !fmt("ls").fontFixedPitch());
+        draft->selectAll();
+        for (QString literal : {"'b", "'i", "'u", "'bold", "'italic", "'underline"}) {
+            draft->insertPlainText(literal);
+            space(draft);
+            CHECK(draft->toPlainText().endsWith(literal + " "));
+        }
+        w.findChild<QAction *>("underline")->trigger();
+        draft->insertPlainText("deadline");
+        w.findChild<QAction *>("underline")->trigger();
+        draft->insertPlainText(" hari ini");
+        CHECK(draft->toPlainText().endsWith("++deadline++ hari ini"));
+        w.findChild<QAction *>("italic")->trigger();
+        w.findChild<QAction *>("italic")->trigger();
+        CHECK(draft->toPlainText().endsWith("++deadline++ hari ini"));
+        draft->insertPlainText("don't 'abc x'b");
+        space(draft);
+        CHECK(draft->toPlainText().endsWith("don't 'abc x'b "));
+        draft->selectAll();
+        draft->insertPlainText("  teks 😀\n\nlagi ");
+        draft->selectAll();
+        QKeyEvent bold(QEvent::KeyPress, Qt::Key_B, Qt::ControlModifier);
+        QApplication::sendEvent(draft, &bold);
+        CHECK(draft->toPlainText() == "  *teks 😀*\n\n*lagi* ");
+        w.findChild<QAction *>("bold")->trigger();
+        CHECK(draft->toPlainText() == "  teks 😀\n\nlagi ");
+        draft->undo();
+        CHECK(draft->toPlainText() == "  *teks 😀*\n\n*lagi* ");
+        draft->setReadOnly(true);
+        w.findChild<QAction *>("underline")->trigger();
+        CHECK(draft->toPlainText() == "  *teks 😀*\n\n*lagi* ");
+        draft->setReadOnly(false);
+        CHECK(w.close());
+    }
+    {
+        Window w(dir);
+        w.show();
+        waitMs(60);
+        CHECK(displayedFormat(w.current(), 3).fontWeight() == QFont::Bold);
+        CHECK(w.open(path));
+        auto ed = w.current();
+        waitMs(60);
+        CHECK(!ed->dirty() && displayedFormat(ed, 2).fontWeight() == QFont::Bold);
+        CHECK(displayedFormat(ed, text.size() + 2).fontFixedPitch());
+        w.findChild<QAction *>("settings")->trigger();
+        w.findChild<QCheckBox *>("formatting")->click();
+        w.findChild<QPushButton *>("applySettings")->click();
+        waitMs(60);
+        CHECK(displayedFormat(ed, 2).fontWeight() != QFont::Bold && !ed->dirty());
+        CHECK(!displayedFormat(ed, text.size() + 2).fontFixedPitch());
+        CHECK(w.close());
+    }
+    {
+        Window w(dir);
+        auto ed = w.current();
+        CHECK(!w.findChild<QAction *>("underline")->isEnabled());
+        ed->moveCursor(QTextCursor::End);
+        ed->insertPlainText("\n'b");
+        space(ed);
+        CHECK(ed->toPlainText().endsWith("\n'b "));
+        CHECK(w.close());
+    }
+}
+
 static void checkKeys(const QString &dir) {
     CHECK(QDir().mkpath(dir));
     Window w(dir);
@@ -487,6 +625,7 @@ int main(int argc, char **argv) {
     checkTabs(tmp.path() + "/tabs");
     checkSettingsFailure(tmp.path() + "/blocked");
     checkSettings(tmp.path() + "/settings");
+    checkFormatting(tmp.path() + "/format");
     checkKeys(tmp.path() + "/keys");
     checkSearchAndRecent(tmp.path() + "/search");
     checkAutosave(tmp.path() + "/autosave");

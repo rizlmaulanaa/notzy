@@ -13,6 +13,7 @@ Preferences Preferences::fromJson(const QJsonObject &data) {
     p.translucent = data["translucent"].toBool(p.translucent);
     p.showStatus = data["statusbar"].toBool(p.showStatus);
     p.onTop = data["onTop"].toBool(p.onTop);
+    p.formatting = data["formatting"].toBool(p.formatting);
     p.wrap = data["wrap"].toBool(p.wrap);
     p.autoTitles = data["autoTitles"].toBool(p.autoTitles);
     p.rememberRecent = data["rememberRecent"].toBool(p.rememberRecent);
@@ -35,6 +36,7 @@ QByteArray Preferences::serialize(const QByteArray &geometry) const {
                      {"language", language},
                      {"font", editorFont.toString()},
                      {"wrap", wrap},
+                     {"formatting", formatting},
                      {"translucent", translucent},
                      {"opacity", opacity},
                      {"statusbar", showStatus},
@@ -101,6 +103,7 @@ void Window::applySettings(const Preferences &next) {
             if (!ed->deferred.isEmpty())
                 ed->deferred["zoom"] = 0;
         }
+        ed->setFormatting(prefs.formatting);
         updateTabWidth(ed);
         ed->setLineWrapMode(prefs.wrap ? Editor::WidgetWidth : Editor::NoWrap);
         ed->headingChanged = true;
@@ -224,6 +227,10 @@ void Window::showSettings() {
 
     section("editor");
     auto wrap = check("wrap");
+    auto formatting = check("formatting");
+    auto formatHint = new QLabel(t("format_hint"));
+    formatHint->setWordWrap(true);
+    form->addRow(formatHint);
     auto status = check("statusbar");
     auto titles = check("auto_titles");
     auto words = number("title_words", 1, 10);
@@ -320,6 +327,7 @@ void Window::showSettings() {
         size->setValue(p.editorFont.pointSize());
         updatePreview();
         wrap->setChecked(p.wrap);
+        formatting->setChecked(p.formatting);
         status->setChecked(p.showStatus);
         titles->setChecked(p.autoTitles);
         words->setEnabled(p.autoTitles);
@@ -361,6 +369,7 @@ void Window::showSettings() {
         next.onTop = onTop->isChecked();
         next.editorFont = chosenFont();
         next.wrap = wrap->isChecked();
+        next.formatting = formatting->isChecked();
         next.showStatus = status->isChecked();
         next.autoTitles = titles->isChecked();
         next.titleWords = words->value();
