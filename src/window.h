@@ -7,6 +7,7 @@
 #include <QSet>
 #include <QTimer>
 
+class QMenu;
 class QTabBar;
 class QStackedWidget;
 class QHBoxLayout;
@@ -19,6 +20,10 @@ class Editor : public QPlainTextEdit {
   public:
     Editor(const QString &text, const QFont &font, bool wrap);
     QJsonObject deferred;
+    QString heading;
+    bool pinned = false;
+    bool headingChanged = true;
+    QString firstLine();
     QString key, path, encoding = "UTF-8", diskStamp;
     int zoom = 0;
     bool crlf = false, pending = true;
@@ -63,7 +68,35 @@ class Window : public QMainWindow {
     QSet<QString> previousIds, writtenIds;
     QByteArray writtenState;
     bool restoring = false;
-    QTimer idle, deadline;
+    QTimer idle, deadline, titleDelay, findDelay;
+    bool autoTitles = true, rememberRecent = true, onTop = false;
+    QStringList recent;
+    struct ClosedTab {
+        QString path, text, encoding, stamp;
+        int index, cursor, scroll, zoom;
+        bool crlf, modified, pinned;
+    };
+    QList<ClosedTab> closed;
+    QAction *reopenAction = nullptr;
+    QMenu *recentMenu = nullptr;
+    void remember(const QString &path);
+    void fillRecent();
+    void setPin(Editor *ed, bool pin);
+    void arrangePins();
+    void duplicate(Editor *ed);
+    void reopen();
+    void tabMenu(const QPoint &point);
+    void closeGroup(const QList<Editor *> &editors);
+    void rememberClosed(Editor *ed, int index);
+    int indexOf(Editor *ed) const;
+    QString suggestedName(Editor *ed) const;
+    void applyTop();
+    void updateMatches();
+    void searchTabs();
+    void resetScope();
+    QTextCursor scope;
+    QLabel *matchCount;
+    QCheckBox *wrapSearch, *selectionOnly;
     QFont editorFont{"Noto Sans Mono", 11};
     int opacity = 55;
     bool translucent = true, wrap = true, showStatus = true;

@@ -1,117 +1,6 @@
 #include "window.h"
 #include <QtWidgets>
 
-void Window::buildFind() {
-    findBar = new QWidget;
-    findBar->setObjectName("findbar");
-    auto l = new QVBoxLayout(findBar);
-    l->setContentsMargins(8, 4, 8, 4);
-    auto a = new QHBoxLayout;
-    auto b = new QHBoxLayout;
-    findText = new QLineEdit;
-    replaceText = new QLineEdit;
-    matchCase = new QCheckBox;
-    whole = new QCheckBox;
-    a->addWidget(findText);
-    auto tool = [&](QString icon, auto cb) {
-        auto btn = new QToolButton;
-        btn->setAutoRaise(true);
-        btn->setIcon(QIcon::fromTheme(icon));
-        connect(btn, &QToolButton::clicked, this, cb);
-        a->addWidget(btn);
-    };
-    tool("go-up", [this] { find(true); });
-    tool("go-down", [this] { find(); });
-    a->addWidget(matchCase);
-    a->addWidget(whole);
-    auto hideBar = [this] {
-        findBar->hide();
-        current()->setFocus();
-    };
-    tool("window-close", hideBar);
-    auto esc = new QShortcut(QKeySequence(Qt::Key_Escape), findBar);
-    esc->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(esc, &QShortcut::activated, this, hideBar);
-    connect(findText, &QLineEdit::returnPressed, this, [this] { find(); });
-    replaceOne = new QToolButton;
-    replaceAll = new QToolButton;
-    connect(replaceOne, &QToolButton::clicked, this, [this] { replace(false); });
-    connect(replaceAll, &QToolButton::clicked, this, [this] { replace(true); });
-    b->addWidget(replaceText);
-    b->addWidget(replaceOne);
-    b->addWidget(replaceAll);
-    b->addStretch();
-    l->addLayout(a);
-    l->addLayout(b);
-    findBar->hide();
-}
-
-void Window::showFind(bool replace) {
-    replaceText->setVisible(replace);
-    replaceOne->setVisible(replace);
-    replaceAll->setVisible(replace);
-    if (current()->textCursor().hasSelection())
-        findText->setText(current()->textCursor().selectedText());
-    findBar->show();
-    // Match the PySide FindBar subclass, which leaves background painting to its parent.
-    findBar->setAttribute(Qt::WA_StyledBackground, false);
-    findText->setFocus();
-    findText->selectAll();
-}
-
-QTextDocument::FindFlags Window::flags() const {
-    QTextDocument::FindFlags fl;
-    if (matchCase->isChecked())
-        fl |= QTextDocument::FindCaseSensitively;
-    if (whole->isChecked())
-        fl |= QTextDocument::FindWholeWords;
-    return fl;
-}
-
-void Window::find(bool backward) {
-    auto term = findText->text();
-    if (term.isEmpty()) {
-        showFind(false);
-        return;
-    }
-    auto ed = current();
-    auto fl = flags();
-    if (backward)
-        fl |= QTextDocument::FindBackward;
-    if (ed->find(term, fl))
-        return;
-    ed->moveCursor(backward ? QTextCursor::End : QTextCursor::Start);
-    if (!ed->find(term, fl))
-        statusBar()->showMessage(t("not_found", term), 3000);
-}
-
-void Window::replace(bool all) {
-    auto term = findText->text();
-    if (term.isEmpty())
-        return;
-    auto ed = current();
-    auto c = ed->textCursor();
-    auto doc = ed->document();
-    auto fl = flags();
-    if (!all) {
-        auto m = doc->find(term, c.selectionStart(), fl);
-        if (c.hasSelection() && m.selectionStart() == c.selectionStart() &&
-            m.selectionEnd() == c.selectionEnd())
-            c.insertText(replaceText->text());
-        find();
-        return;
-    }
-    c.beginEditBlock();
-    int count = 0;
-    QTextCursor start(doc);
-    while (!(start = doc->find(term, start, fl)).isNull()) {
-        start.insertText(replaceText->text());
-        ++count;
-    }
-    c.endEditBlock();
-    statusBar()->showMessage(t("replaced", QString::number(count)), 3000);
-}
-
 void Window::setLanguage(const QString &code) {
     language = code;
     buildMenus();
@@ -133,11 +22,13 @@ void Window::buildMenus() {
     auto menu = menuBar()->addMenu(t("file"));
     auto add = [&](QString key, QString shortcut, auto cb, QString icon = {}) {
         auto a = menu->addAction(icon.isEmpty() ? QIcon() : QIcon::fromTheme(icon), t(key));
+        a->setObjectName(key);
         a->setShortcut(QKeySequence(shortcut));
         connect(a, &QAction::triggered, this, cb);
         return a;
     };
-    add("new_tab", "Ctrl+N", [this] { newTab(); }, "tab-new");
+    auto newAction = add("new_tab", "Ctrl+N", [this] { newTab(); }, "tab-new");
+    newAction->setShortcuts({QKeySequence("Ctrl+N"), QKeySequence("Ctrl+T")});
     add(
         "open", "Ctrl+O",
         [this] {
@@ -147,6 +38,9 @@ void Window::buildMenus() {
                 requestOpen(file);
         },
         "document-open");
+    recentMenu = menu->addMenu(t("recent"));
+    recentMenu->setObjectName("recent");
+    connect(recentMenu, &QMenu::aboutToShow, this, &Window::fillRecent);
     menu->addSeparator();
     auto saveAction = add("save", "Ctrl+S", [this] { save(current()); }, "document-save");
     auto saveAs = add("save_as", "Ctrl+Shift+S", [this] { save(current(), true); }, "document-save-as");
@@ -162,6 +56,9 @@ void Window::buildMenus() {
         },
         "document-save-all");
     menu->addSeparator();
+    add("duplicate", "Ctrl+Shift+D", [this] { duplicate(current()); });
+    reopenAction = add("reopen", "Ctrl+Shift+T", [this] { reopen(); });
+    reopenAction->setEnabled(!closed.isEmpty());
     add("close_tab", "Ctrl+W", [this] { closeTab(tabs->currentIndex()); });
     add("exit", "Ctrl+Q", [this] { close(); }, "application-exit");
     menu = menuBar()->addMenu(t("edit"));
@@ -175,6 +72,7 @@ void Window::buildMenus() {
     add("delete", "Del", [this] { current()->textCursor().deleteChar(); });
     menu->addSeparator();
     add("find", "Ctrl+F", [this] { showFind(false); }, "edit-find");
+    add("find_tabs", "Ctrl+Shift+F", [this] { searchTabs(); });
     add("find_next", "F3", [this] { find(); });
     add("find_prev", "Shift+F3", [this] { find(true); });
     add("replace", "Ctrl+H", [this] { showFind(true); }, "edit-find-replace");
@@ -234,6 +132,24 @@ void Window::buildMenus() {
             at(i)->setLineWrapMode(on ? Editor::WidgetWidth : Editor::NoWrap);
         store();
     });
+    toggle("auto_titles", "", autoTitles, [this](bool on) {
+        autoTitles = on;
+        for (int i = 0; i < tabs->count(); ++i) {
+            auto ed = at(i);
+            ed->headingChanged = true;
+            if (!on) {
+                ed->heading.clear();
+                ed->deferred.remove("title");
+            }
+        }
+        refresh();
+        store();
+    });
+    toggle("top", "", onTop, [this](bool on) {
+        onTop = on;
+        applyTop();
+        store();
+    });
     toggle("translucent", "", translucent, [this](bool on) {
         translucent = on;
         styleWindow();
@@ -263,6 +179,8 @@ void Window::buildMenus() {
     replaceText->setPlaceholderText(t("replace_ph"));
     matchCase->setText(t("match_case"));
     whole->setText(t("whole_word"));
+    wrapSearch->setText(t("wrap_search"));
+    selectionOnly->setText(t("selection_only"));
     replaceOne->setText(t("replace_one"));
     replaceAll->setText(t("replace_all"));
 }

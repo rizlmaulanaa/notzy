@@ -1,4 +1,4 @@
-# Notzy
+# Notzy 1.2
 
 A lightweight text editor for Linux built with C++17 and Qt 6 Widgets. Open a tab, jot something down, and close the window. Notzy brings your drafts back the next time you open it, even if you never chose a filename.
 
@@ -6,10 +6,13 @@ A lightweight text editor for Linux built with C++17 and Qt 6 Widgets. Open a ta
 
 ## Features
 
-- Drag tabs to reorder them. A dot marks unsaved changes.
+- Draft titles use the first two words of the first nonblank line, up to 14 characters including the ellipsis. Hover for a longer preview. Save As suggests a filename based on the original line. A dot marks unsaved changes.
+- Right-click a tab to pin, duplicate, save, copy its path, open its folder or close a group of tabs. Middle-click closes one tab.
+- Drag tabs to reorder them. Pinned tabs stay at the front and are excluded from group closes. Cancelling a close prompt keeps the group open.
 - Restore the active tab first and load the others when you select them.
 - Keep your font, zoom, cursor position, scroll position and window size between sessions.
-- Find and replace with case matching, whole words and wraparound. Jump to a line or insert the current time and date.
+- Search across open tabs, including drafts that have not been loaded yet. Press Enter or double-click a result to open its first match.
+- Find and replace with case matching, whole words, optional wraparound and selection limits. Jump to a line or insert the current time and date.
 - Open files from the terminal, your file manager or by dropping them onto the window. Later launches forward files to the running instance.
 - Use UTF-8 with or without BOM, UTF-16 LE/BE with BOM, Windows-1252 or Latin-1. The status bar shows the detected encoding and line endings.
 - Adjust background opacity, switch word wrap and the status bar on or off, and choose English or Bahasa Indonesia.
@@ -57,7 +60,12 @@ notzy notes.txt todo.md
 
 | Shortcut | Action |
 | --- | --- |
-| Ctrl+N / Ctrl+O | New tab / open files |
+| Ctrl+N or Ctrl+T | New tab |
+| Ctrl+O | Open files |
+| Ctrl+Shift+D | Duplicate as a new unsaved draft |
+| Ctrl+Shift+T | Reopen the last closed tab |
+| Ctrl+1 through Ctrl+8 / Ctrl+9 | Select a numbered tab / select the last tab |
+| Ctrl+Shift+F | Search all tabs |
 | Ctrl+S / Ctrl+Shift+S / Ctrl+Alt+S | Save / Save As / Save All |
 | Ctrl+W / Ctrl+Q | Close tab / quit |
 | Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
@@ -68,7 +76,15 @@ notzy notes.txt todo.md
 | Ctrl plus mouse wheel | Zoom in or out |
 | Ctrl+0 / Alt+Z | Reset zoom / toggle word wrap |
 
-Under **View**, adjust background opacity or turn translucency off. On KDE Plasma the compositor controls blur. Other desktops may display transparency without blur.
+Select text before pressing Ctrl+F or Ctrl+H, then check **In selection** to limit matches and replacements. The counter shows a + when scanning stops early on a large document. Up to 1,000 matches are highlighted. All-tab search is case-insensitive.
+
+Under **View**, adjust background opacity, turn translucency off or request **Always on top**. Window managers may ignore the latter, particularly on Wayland. On KDE Plasma the compositor controls blur. Other desktops may display transparency without blur.
+
+## History and privacy
+
+- **View → Use first line for draft titles** also controls Save As suggestions. When enabled, the session index caches a longer preview for inactive tabs. Turn it off to hide draft text in tab and window titles.
+- **File → Recent files** keeps up to 20 local paths. Use **Clear history** to empty it or turn off **Remember recent files** to clear it and stop tracking. Open tabs still retain their paths for session recovery.
+- **Reopen closed tab** keeps up to 10 tabs in memory until you quit. Discarded edits share an 8 MiB text budget. Drafts larger than the budget cannot be reopened after discarding. Clean files are reread from disk.
 
 ## Session storage and recovery
 
@@ -91,7 +107,7 @@ make test
 make package
 ```
 
-Tests use Qt's offscreen platform and temporary profiles. They cover editing, encodings, interrupted saves, session recovery, upgrades, window size, deferred loading and file forwarding. The package under `build/` includes the executable, installer, upgrade helper, desktop entry, icon and license. It requires a compatible Linux architecture and Qt runtime.
+Tests use Qt's offscreen platform and temporary profiles. They cover tab shortcuts, bulk close cancellation, search, history, privacy preferences, editing, encodings, interrupted saves, session recovery, upgrades, window size, deferred loading and file forwarding. The package under `build/` includes the executable, installer, upgrade helper, desktop entry, icon and license. It requires a compatible Linux architecture and Qt runtime.
 
 ## Uninstall
 

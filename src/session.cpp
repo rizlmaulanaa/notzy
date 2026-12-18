@@ -9,38 +9,11 @@ void Window::remove(int i) {
     ed->deleteLater();
 }
 
-void Window::closeTab(int i) {
-    auto ed = at(i);
-    if (!ed)
-        return;
-    if (!ed->deferred.isEmpty() && (ed->dirty() || QFile::exists(dir + "/" + ed->key + ".txt")))
-        materialize(ed);
-    // An unreadable snapshot stays on disk even if the tab is closed.
-    if (!ed->deferred.isEmpty()) {
-        remove(i);
-        if (!tabs->count())
-            newTab();
-        store();
-        return;
-    }
-    if (ed->dirty()) {
-        tabs->setCurrentIndex(i);
-        auto choice = QMessageBox::question(
-            this, "Notzy", t("ask_save", title(ed)),
-            QMessageBox::Save | QMessageBox::Cancel | QMessageBox::Discard, QMessageBox::Save);
-        if (choice == QMessageBox::Cancel || (choice == QMessageBox::Save && !save(ed)))
-            return;
-    }
-    remove(i);
-    if (!tabs->count())
-        newTab();
-    store();
-}
-
 bool Window::selectPath(const QString &path) {
     for (int i = 0; i < tabs->count(); ++i)
         if (at(i)->path == path) {
             tabs->setCurrentIndex(i);
+            remember(path);
             return true;
         }
     return false;
@@ -101,12 +74,14 @@ bool Window::open(const QString &file) {
 }
 
 void Window::opened(const QString &path, const Document &doc) {
-    if (auto c = current(); c && c->deferred.isEmpty() && c->path.isEmpty() && c->document()->isEmpty())
+    if (auto c = current();
+        c && !c->pinned && c->deferred.isEmpty() && c->path.isEmpty() && c->document()->isEmpty())
         remove(tabs->currentIndex());
     auto ed = newTab(doc.text, path);
     ed->encoding = doc.encoding;
     ed->crlf = doc.crlf;
     ed->diskStamp = doc.stamp;
+    remember(path);
     updateStatus();
     store();
 }
@@ -117,7 +92,8 @@ bool Window::save(Editor *ed, bool as) {
     auto target = ed->path;
     if (target.isEmpty() || as) {
         if (target.isEmpty())
-            target = QDir::homePath() + "/Documents/untitled.txt";
+            target = QDir(QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation))
+                         .filePath(suggestedName(ed));
         target = QFileDialog::getSaveFileName(this, t("save_as"), target, t("text_files"));
         if (target.isEmpty())
             return false;
@@ -143,6 +119,8 @@ bool Window::save(Editor *ed, bool as) {
         return false;
     }
     ed->path = target;
+    ed->heading.clear();
+    remember(target);
     ed->diskStamp = stamp(target);
     ed->document()->setModified(false);
     refresh();
@@ -226,7 +204,11 @@ bool Window::writeSession(bool background) {
         auto ed = at(i);
         if (!ed->deferred.isEmpty()) {
             // The snapshot remains the source of truth until this tab is opened.
-            entries.append(ed->deferred);
+            auto item = ed->deferred;
+            item["pinned"] = ed->pinned;
+            if (!autoTitles)
+                item.remove("title");
+            entries.append(item);
             if (cached.contains(ed->key))
                 writtenIds.insert(ed->key);
             continue;
@@ -239,15 +221,18 @@ bool Window::writeSession(bool background) {
                 revisions.insert(ed->key, ed->document()->revision());
             }
         }
-        entries.append(QJsonObject{{"id", ed->key},
-                                   {"path", ed->path},
-                                   {"modified", modified},
-                                   {"cursor", ed->textCursor().position()},
-                                   {"scroll", ed->verticalScrollBar()->value()},
-                                   {"zoom", ed->zoom},
-                                   {"encoding", ed->encoding},
-                                   {"crlf", ed->crlf},
-                                   {"stamp", ed->diskStamp}});
+        entries.append(
+            QJsonObject{{"id", ed->key},
+                        {"path", ed->path},
+                        {"title", autoTitles && ed->path.isEmpty() ? ed->firstLine() : QString()},
+                        {"pinned", ed->pinned},
+                        {"modified", modified},
+                        {"cursor", ed->textCursor().position()},
+                        {"scroll", ed->verticalScrollBar()->value()},
+                        {"zoom", ed->zoom},
+                        {"encoding", ed->encoding},
+                        {"crlf", ed->crlf},
+                        {"stamp", ed->diskStamp}});
     }
     QJsonObject state{{"tabs", entries},
                       {"current", tabs->currentIndex()},
@@ -258,6 +243,10 @@ bool Window::writeSession(bool background) {
                       {"statusbar", showStatus},
                       {"language", language},
                       {"geometry", QString::fromLatin1(saveGeometry().toBase64())},
+                      {"autoTitles", autoTitles},
+                      {"rememberRecent", rememberRecent},
+                      {"recent", QJsonArray::fromStringList(recent)},
+                      {"onTop", onTop},
                       {"version", 2}};
     writtenState = QJsonDocument(state).toJson();
     if (writtenState != lastState)
@@ -275,6 +264,17 @@ void Window::load() {
     bool recovery = state.isEmpty() && QFile::exists(dir + "/session.json");
     if (state.isEmpty())
         state = readMetadata(dir + "/session.json.bak");
+    autoTitles = state["autoTitles"].toBool(true);
+    onTop = state["onTop"].toBool();
+    rememberRecent = state["rememberRecent"].toBool(true);
+    if (rememberRecent)
+        for (const auto &value : state["recent"].toArray()) {
+            auto path = value.toString();
+            if (QDir::isAbsolutePath(path) && !recent.contains(path))
+                recent.append(path);
+            if (recent.size() == 20)
+                break;
+        }
     language = state["language"] == "id" ? "id" : "en";
     if (state["font"].isString())
         editorFont.fromString(state["font"].toString());
@@ -337,6 +337,8 @@ void Window::load() {
         }
         auto ed = newTab({}, path, false);
         ed->key = key;
+        ed->pinned = item["pinned"].toBool();
+        ed->heading = autoTitles ? item["title"].toString() : QString();
         ed->deferred = item;
         ed->pending = false;
     }
@@ -344,6 +346,7 @@ void Window::load() {
         QSignalBlocker blocker(tabs);
         tabs->setCurrentIndex(qBound(0, state["current"].toInt(), tabs->count() - 1));
         blocker.unblock();
+        arrangePins();
         activate();
     }
     if (recovery)

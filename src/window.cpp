@@ -25,6 +25,7 @@ bool Editor::dirty() const {
 // Qt cursor offsets use UTF-16. Track only supplementary characters.
 void Editor::track(int start, int removed, int added) {
     pending = true;
+    headingChanged = true;
     auto first = std::lower_bound(pairs.begin(), pairs.end(), start);
     auto last = std::lower_bound(first, pairs.end(), start + removed);
     auto tail = pairs.erase(first, last);
@@ -76,6 +77,26 @@ Window::Window(const QString &session) : dir(session) {
     tabs->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Fixed);
     connect(tabs, &QTabBar::tabCloseRequested, this, &Window::closeTab);
     connect(tabs, &QTabBar::currentChanged, this, &Window::activate);
+    tabs->setContextMenuPolicy(Qt::CustomContextMenu);
+    connect(tabs, &QTabBar::customContextMenuRequested, this, &Window::tabMenu);
+    tabs->installEventFilter(this);
+    connect(tabs, &QTabBar::tabMoved, this, [this] {
+        QTimer::singleShot(0, this, [this] {
+            arrangePins();
+            idle.start();
+        });
+    });
+    titleDelay.setSingleShot(true);
+    titleDelay.setInterval(120);
+    connect(&titleDelay, &QTimer::timeout, this, &Window::refresh);
+    for (int n = 1; n <= 9; n++) {
+        auto key = new QShortcut(QKeySequence(QString("Ctrl+%1").arg(n)), this);
+        connect(key, &QShortcut::activated, this, [this, n] {
+            const int i = n == 9 ? tabs->count() - 1 : n - 1;
+            if (i < tabs->count())
+                tabs->setCurrentIndex(i);
+        });
+    }
     plus = button("list-add", "tab-new");
     connect(plus, &QToolButton::clicked, this, [this] { newTab(); });
     auto row = new QWidget;
@@ -140,6 +161,8 @@ Window::Window(const QString &session) : dir(session) {
     restoring = false;
     buildMenus();
     styleWindow();
+    if (onTop)
+        applyTop();
     statusBar()->setVisible(showStatus);
     if (!tabs->count())
         newTab();
@@ -174,7 +197,11 @@ Editor *Window::newTab(const QString &text, const QString &path, bool select) {
     auto ed = new Editor(text, editorFont, wrap);
     ed->path = path;
     ed->viewport()->installEventFilter(this);
-    connect(ed, &QPlainTextEdit::textChanged, this, [this] {
+    connect(ed, &QPlainTextEdit::textChanged, this, [this, ed] {
+        if (autoTitles && ed->path.isEmpty())
+            titleDelay.start();
+        if (ed == current() && findBar->isVisible())
+            findDelay.start();
         updateStatus();
         idle.start();
         if (!deadline.isActive())
@@ -194,16 +221,15 @@ Editor *Window::newTab(const QString &text, const QString &path, bool select) {
     return ed;
 }
 
-QString Window::title(Editor *ed) const {
-    return ed->path.isEmpty() ? t("untitled") : QFileInfo(ed->path).fileName();
-}
-
 void Window::refresh() {
     for (int i = 0; i < tabs->count(); ++i) {
         auto ed = at(i);
-        QString name = title(ed) + (ed->dirty() ? " •" : "");
-        tabs->setTabText(i, name);
-        tabs->setTabToolTip(i, ed->path.isEmpty() ? title(ed) : ed->path);
+        QString name = (ed->pinned ? QString("◆ ") : QString()) + title(ed) + (ed->dirty() ? " •" : "");
+        tabs->setTabText(i, QString(name).replace("&", "&&"));
+        auto tooltip = ed->path.isEmpty()
+                           ? (autoTitles && !ed->heading.isEmpty() ? ed->heading : title(ed))
+                           : ed->path;
+        tabs->setTabToolTip(i, Qt::convertFromPlainText(tooltip));
         if (ed == current())
             setWindowTitle(name + " — Notzy");
     }
@@ -211,8 +237,15 @@ void Window::refresh() {
 
 void Window::activate() {
     if (auto ed = current()) {
+        if (stack->currentWidget() != ed || (!scope.isNull() && scope.document() != ed->document())) {
+            if (auto previous = qobject_cast<QPlainTextEdit *>(stack->currentWidget()))
+                previous->setExtraSelections({});
+            resetScope();
+        }
         materialize(ed);
         stack->setCurrentWidget(ed);
+        if (findBar->isVisible())
+            findDelay.start();
         refresh();
         updateStatus();
         ed->setFocus();
@@ -251,6 +284,15 @@ void Window::changeZoom(int delta) {
 }
 
 bool Window::eventFilter(QObject *obj, QEvent *evt) {
+    if (obj == tabs && evt->type() == QEvent::MouseButtonRelease) {
+        auto e = static_cast<QMouseEvent *>(evt);
+        if (e->button() == Qt::MiddleButton) {
+            auto i = tabs->tabAt(e->position().toPoint());
+            if (i >= 0)
+                closeTab(i);
+            return true;
+        }
+    }
     if (evt->type() == QEvent::Wheel) {
         auto wheel = static_cast<QWheelEvent *>(evt);
         if (wheel->modifiers() & Qt::ControlModifier) {

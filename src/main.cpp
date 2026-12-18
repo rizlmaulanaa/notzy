@@ -39,6 +39,7 @@ static void deliver(Window &win, const QDir &inbox) {
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     app.setApplicationName("Notzy");
+    app.setApplicationVersion("1.2.0");
     app.setDesktopFileName("notzy");
     auto dir =
         QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/notzy/session";
