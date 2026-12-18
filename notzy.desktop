@@ -2,7 +2,7 @@
 Type=Application
 Name=Notzy
 GenericName=Text Editor
-Comment=Windows-style notepad for Linux: tabs, auto-save, never loses unsaved text
+Comment=Windows-style notepad for Linux: tabs, auto-save and session recovery
 Keywords=notepad;text;editor;notes;windows;tabs;autosave;
 Exec=notzy %F
 Icon=notzy

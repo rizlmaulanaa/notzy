@@ -1,184 +1,102 @@
-# Notzy — Windows Notepad for Linux, with tabs and auto-save
+# Notzy
 
-[![Python](https://img.shields.io/badge/python-3.10+-blue?logo=python)](https://python.org)
-[![Qt](https://img.shields.io/badge/Qt-PySide6-41CD52?logo=qt)](https://doc.qt.io/qtforpython-6/)
-[![Platform](https://img.shields.io/badge/platform-Linux-FCC624?logo=linux&logoColor=black)](#requirements)
-[![KDE Plasma](https://img.shields.io/badge/KDE-Plasma_6-1D99F3?logo=kde)](https://kde.org/plasma-desktop/)
-[![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+A lightweight text editor for Linux built with C++17 and Qt 6 Widgets. Open a tab, jot something down, and close the window. Notzy brings your drafts back the next time you open it, even if you never chose a filename.
 
-> **A Windows 11 Notepad alternative for Linux.** Tabs, a session that is saved as you type, and unsaved text that is still there after you close the window, log out or reboot. One Python file, no account, no cloud. Looks at home on KDE Plasma with a translucent, blurred background.
-
-![Notzy, a Windows-style notepad for Linux, with tabs and a translucent blurred background on KDE Plasma](docs/screenshot.png)
-
-**Contents:** [Why Notzy](#why-notzy) · [Features](#features) · [Requirements](#requirements) · [Installation](#installation) · [Usage](#usage) · [Keyboard shortcuts](#keyboard-shortcuts) · [Where your text is stored](#where-your-text-is-stored) · [Blur on KDE Plasma](#blur-on-kde-plasma) · [FAQ](#faq) · [License](#license)
-
----
-
-## Why Notzy
-
-Windows 11 Notepad does one thing most Linux text editors don't: you can type in an untitled tab, close Notepad, and your text is still there next time. No "Save changes?" dialog, no lost notes.
-
-Notzy brings that behaviour to Linux:
-
-- Type, close the window, open it again: every tab comes back, **saved or not**.
-- Cursor position, scroll position, font, zoom and window size are restored too.
-- It only asks "Save changes?" when you close **one tab** with unsaved work, the same as Notepad.
-
-If you are moving from Windows to Linux and miss Notepad, or you want a quick scratchpad that never loses what you type, Notzy is for you.
-
----
+![Notzy with tabs and a translucent editor on KDE Plasma](docs/screenshot.png)
 
 ## Features
 
-- **Tabs** with an inline `+` button right after the last tab; drag to reorder; `•` marks unsaved tabs
-- **Auto-save session**: every tab is written to disk less than a second after you stop typing
-- **Never asks on exit**: closing the window keeps everything for next time
-- **Find and replace** (match case, whole word, wrap around), **Go to line**
-- **Time/Date** insert with `F5`, word wrap, zoom with `Ctrl` + scroll
-- **Status bar**: line and column, character count, zoom, line endings (`CRLF` / `LF`), encoding
-- **Keeps Windows files intact**: `CRLF` line endings and `UTF-8 BOM` / ANSI encodings are preserved on save
-- **Quick buttons** for undo, redo, save and save as, next to the tabs
-- **Translucent, blurred background** with adjustable opacity (works with KDE Plasma blur)
-- **Single instance**: opening a file while Notzy runs adds a tab to the open window
-- **Drag and drop** files onto the window
-- **English and Bahasa Indonesia** interface, switchable at runtime
-- **Single Python file**, PySide6 only, no telemetry
+- Drag tabs to reorder them. A dot marks unsaved changes.
+- Restore the active tab first and load the others when you select them.
+- Keep your font, zoom, cursor position, scroll position and window size between sessions.
+- Find and replace with case matching, whole words and wraparound. Jump to a line or insert the current time and date.
+- Open files from the terminal, your file manager or by dropping them onto the window. Later launches forward files to the running instance.
+- Use UTF-8 with or without BOM, UTF-16 LE/BE with BOM, Windows-1252 or Latin-1. The status bar shows the detected encoding and line endings.
+- Adjust background opacity, switch word wrap and the status bar on or off, and choose English or Bahasa Indonesia.
 
----
+## Build and install
 
-## Requirements
+Install a C++17 compiler, GNU Make, pkg-config and Qt 6 development files for Widgets and Concurrent. The editor runs without Python or PySide6. The upgrade helper for the former side-by-side preview and the integration tests use Python 3's standard library.
 
-- Linux with Python **3.10+**
-- **PySide6** (Qt 6 for Python)
-- Any desktop works. KDE Plasma 6 gets the extras: `Meta+N` shortcut and window blur
+On Arch Linux or CachyOS run
 
-Install PySide6:
-
-```bash
-sudo pacman -S pyside6                      # Arch, CachyOS, Manjaro, EndeavourOS
-sudo dnf install python3-pyside6            # Fedora
-sudo apt install python3-pyside6.qtwidgets python3-pyside6.qtnetwork   # Debian 13, Ubuntu 24.04+
-pip install --user PySide6                  # any distro
+```sh
+sudo pacman -S --needed base-devel qt6-base git
 ```
 
----
+On Debian or Ubuntu run
 
-## Installation
+```sh
+sudo apt install build-essential pkg-config qt6-base-dev git
+```
 
-```bash
+Then install under your own account.
+
+```sh
 git clone https://github.com/rizlmaulanaa/notzy.git
 cd notzy
 ./install.sh
 ```
 
-No `sudo` needed. The installer puts everything in your home folder:
+Run `notzy` or open **Notzy** from your application menu. If the shell cannot find it, add `~/.local/bin` to your PATH. On KDE Plasma 6 the installer registers **Meta+N** when `kwriteconfig6` is available. Use `./install.sh --no-shortcut` to skip registration.
 
-```
-~/.local/bin/notzy                                   launcher
-~/.local/share/notzy/app/notzy.py                    the app
-~/.local/share/applications/notzy.desktop            app menu entry
-~/.local/share/icons/hicolor/scalable/apps/notzy.svg icon
-```
+To try a local build without installing, run `make -j2` followed by `./build/notzy`. For development, `./install.sh --dev` links the launcher to that build.
 
-Options:
+## Upgrading from Python or the preview
 
-```
-./install.sh                 copy Notzy into ~/.local/share/notzy/app
-./install.sh --dev           run straight from the cloned folder (edits apply at once)
-./install.sh --no-shortcut   do not bind Meta+N on KDE Plasma
-```
+Close both editors before running `./install.sh` from the updated checkout. The C++ application now uses the original `notzy` command, desktop entry and session directory. It reads the previous Python session directly.
 
-Run without installing:
-
-```bash
-python3 notzy.py
-```
-
-### Uninstall
-
-```bash
-./uninstall.sh            # removes the app, keeps your tabs
-./uninstall.sh --purge    # also deletes your saved tabs
-```
-
----
+If you also used the former `notzy-native` preview, the installer merges the two sessions. Identical copies of the same tab appear once. Different drafts are kept separately. If both versions refer to the same file, the extra draft opens without a filename to avoid accidental overwrites. The installer saves the original directories under `~/.local/share/notzy/before-merge-*` and removes the preview launcher and menu entry. These backups can contain private text.
 
 ## Usage
 
-```bash
-notzy                     # open Notzy (restores your last session)
-notzy notes.txt todo.md   # open files as tabs
+```sh
+notzy
+notzy notes.txt todo.md
 ```
 
-On KDE Plasma, press **`Meta+N`** (Windows key + N) to open Notzy from anywhere.
+| Shortcut | Action |
+| --- | --- |
+| Ctrl+N / Ctrl+O | New tab / open files |
+| Ctrl+S / Ctrl+Shift+S / Ctrl+Alt+S | Save / Save As / Save All |
+| Ctrl+W / Ctrl+Q | Close tab / quit |
+| Ctrl+Tab / Ctrl+Shift+Tab | Next / previous tab |
+| Ctrl+Z / Ctrl+Y | Undo / redo |
+| Ctrl+F / Ctrl+H | Find / replace |
+| F3 / Shift+F3 | Find next / previous |
+| Ctrl+G / F5 | Go to line / insert time and date |
+| Ctrl plus mouse wheel | Zoom in or out |
+| Ctrl+0 / Alt+Z | Reset zoom / toggle word wrap |
 
-### Keyboard shortcuts
+Under **View**, adjust background opacity or turn translucency off. On KDE Plasma the compositor controls blur. Other desktops may display transparency without blur.
 
-Same shortcuts as Windows Notepad:
+## Session storage and recovery
 
+Notzy keeps session files in `$XDG_DATA_HOME/notzy/session`, normally `~/.local/share/notzy/session`.
+
+| File | Contents |
+| --- | --- |
+| `session.json` | Tab order, file paths, editor state and settings |
+| `session.json.bak` | A second copy of the session index |
+| `<tab-id>.txt` | Plain-text snapshot of an untitled or edited tab |
+
+Changed drafts are queued for background writing after about 800 ms of inactivity. A second timer requests a snapshot after five seconds of continuous editing. Closing the window waits for pending writes. Closing an individual modified tab prompts you to save or discard it.
+
+Autosave writes local drafts. Explicit saves use atomic file replacement and check for external changes. Notzy tries the backup index and recovers readable unlisted drafts if the index is damaged. The backup index points to the same draft files. It cannot restore deleted drafts or edits made after the last successful snapshot.
+
+## Tests and packaging
+
+```sh
+make test
+make package
 ```
-Ctrl+N            new tab              Ctrl+F            find
-Ctrl+O            open                 F3 / Shift+F3     find next / previous
-Ctrl+S            save                 Ctrl+H            replace
-Ctrl+Shift+S      save as              Ctrl+G            go to line
-Ctrl+Alt+S        save all             F5                insert time/date
-Ctrl+W            close tab            Ctrl+A            select all
-Ctrl+Tab          next tab             Ctrl+Z / Ctrl+Y   undo / redo
-Ctrl+Shift+Tab    previous tab         Ctrl+ + / - / 0   zoom in / out / reset
-Alt+Z             word wrap            Ctrl+Q            exit
-```
 
-### View menu
+Tests use Qt's offscreen platform and temporary profiles. They cover editing, encodings, interrupted saves, session recovery, upgrades, window size, deferred loading and file forwarding. The package under `build/` includes the executable, installer, upgrade helper, desktop entry, icon and license. It requires a compatible Linux architecture and Qt runtime.
 
-- **Translucent background**: turn the see-through background on or off
-- **Background opacity…**: slider from 10% (glass) to 100% (solid), with live preview
-- **Language**: English or Bahasa Indonesia
-- **Status bar**, **Word wrap**, **Zoom**
+## Uninstall
 
----
-
-## Where your text is stored
-
-```
-~/.local/share/notzy/session/session.json    open tabs, settings, window size
-~/.local/share/notzy/session/<tab-id>.txt    text of untitled or unsaved tabs
-```
-
-Files are written atomically, so a crash or power cut does not leave a half-written note. Tabs that are saved and unchanged are read back from the original file instead of being duplicated. Nothing leaves your computer.
-
----
-
-## Blur on KDE Plasma
-
-Notzy draws a translucent background. The blur behind it comes from KWin:
-
-- Plasma's built-in **Blur** desktop effect blurs it when it is enabled.
-- With [Better Blur DX](https://github.com/xarblu/kwin-effects-better-blur-dx), add `notzy` to its window class list for forced blur.
-
-On other desktops, Notzy stays translucent without blur, or you can turn translucency off in **View**.
-
----
-
-## FAQ
-
-**Is this the real Microsoft Notepad?**
-No. Notzy is an independent, open-source app that works like Windows 11 Notepad. It is not affiliated with Microsoft.
-
-**Does it work on GNOME, XFCE, Cinnamon?**
-Yes. Anything that runs Qt 6 apps. The `Meta+N` shortcut is set up automatically only on KDE Plasma; elsewhere, bind `notzy` in your desktop's keyboard settings.
-
-**Wayland or X11?**
-Both.
-
-**How is it different from Kate, gedit or Notepad++ (Wine)?**
-Notzy is deliberately small and restores unsaved untitled tabs without asking. It is a scratchpad first, not an IDE.
-
----
+Run `./uninstall.sh` to remove the launcher, desktop entry and icon while keeping sessions. **`./uninstall.sh --purge` permanently removes all Notzy data, including drafts and migration backups.**
 
 ## License
 
-[MIT](LICENSE)
-
----
-
-**Keywords:** windows notepad for linux, notepad alternative linux, windows 11 notepad linux, notepad with tabs linux, text editor auto save unsaved tabs, notepad that remembers text, scratchpad linux, kde plasma notepad, qt text editor, pyside6 notepad, notepad++ alternative linux, simple text editor linux
+[MIT](LICENSE). Notzy is independent of Microsoft.
