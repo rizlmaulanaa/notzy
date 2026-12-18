@@ -41,8 +41,12 @@ def test_startup(binary):
         index.write_text(json.dumps({'geometry': geometry(887, 505), 'opacity': 80, 'tabs': []}))
         proc = subprocess.Popen([binary], env=env)
         try:
-            wait_until(lambda: json.loads(index.read_text()).get('version') == 2)
-            state = json.loads(index.read_text())
+            wait_until(lambda: json.loads(index.read_text()).get('version') == 3)
+            prefs = root / 'notzy/settings.json'
+            state = json.loads(prefs.read_text())
+            assert state == json.loads(prefs.with_suffix('.json.bak').read_text())
+            assert not {'geometry', 'opacity', 'font', 'theme'}.intersection(json.loads(index.read_text()))
+            assert 'tabs' not in state and 'recent' not in state
             x, y, r, b = struct.unpack_from('>4i', base64.b64decode(state['geometry']), 50)
             assert (r-x+1, b-y+1) == (887, 505)
             assert state['opacity'] == 80

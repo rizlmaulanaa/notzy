@@ -1,8 +1,87 @@
 #include "window.h"
 #include <QtWidgets>
 
+namespace {
+// Draw in a 20-unit square so the same outlines work in menus and on HiDPI toolbars.
+class ActionIcon final : public QIconEngine {
+  public:
+    enum Shape { Undo, Redo, Save, SaveAs };
+    explicit ActionIcon(Shape shape) : shape(shape) {}
+    QIconEngine *clone() const override { return new ActionIcon(shape); }
+
+    QPixmap pixmap(const QSize &size, QIcon::Mode mode, QIcon::State state) override {
+        QPixmap image(size);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        paint(&painter, image.rect(), mode, state);
+        return image;
+    }
+
+    void paint(QPainter *p, const QRect &rect, QIcon::Mode mode, QIcon::State) override {
+        p->save();
+        p->setRenderHint(QPainter::Antialiasing);
+        p->translate(rect.x(), rect.y());
+        p->scale(rect.width() / 20.0, rect.height() / 20.0);
+        const auto group = mode == QIcon::Disabled ? QPalette::Disabled : QPalette::Active;
+        const auto role = mode == QIcon::Selected ? QPalette::HighlightedText : QPalette::ButtonText;
+        p->setPen(QPen(QApplication::palette().color(group, role), 1.8, Qt::SolidLine, Qt::RoundCap,
+                       Qt::RoundJoin));
+        p->setBrush(Qt::NoBrush);
+        QPainterPath path;
+        if (shape == Undo || shape == Redo) {
+            if (shape == Redo) {
+                p->translate(20, 0);
+                p->scale(-1, 1);
+            }
+            path.moveTo(7, 3);
+            path.lineTo(3, 7);
+            path.lineTo(7, 11);
+            path.moveTo(3, 7);
+            path.lineTo(12.5, 7);
+            path.cubicTo(18.5, 7, 18.5, 16, 12.5, 16);
+            path.lineTo(7, 16);
+        } else {
+            path.moveTo(17, 8);
+            path.lineTo(17, 6);
+            path.lineTo(14, 3);
+            path.lineTo(5, 3);
+            path.quadTo(3, 3, 3, 5);
+            path.lineTo(3, 15);
+            path.quadTo(3, 17, 5, 17);
+            path.lineTo(8, 17);
+            if (shape == Save) {
+                path.lineTo(15, 17);
+                path.quadTo(17, 17, 17, 15);
+                path.closeSubpath();
+                path.moveTo(7, 17);
+                path.lineTo(7, 12);
+                path.lineTo(13, 12);
+                path.lineTo(13, 17);
+            } else {
+                // Leave the bottom corner open for the pencil.
+                path.moveTo(11, 17.5);
+                path.lineTo(11.6, 14.8);
+                path.lineTo(16.2, 10.2);
+                path.quadTo(18.9, 9.6, 18.3, 12.3);
+                path.lineTo(13.7, 16.9);
+                path.closeSubpath();
+            }
+            path.moveTo(7, 3);
+            path.lineTo(7, 7);
+            path.lineTo(12, 7);
+            path.lineTo(12, 3);
+        }
+        p->drawPath(path);
+        p->restore();
+    }
+
+  private:
+    Shape shape;
+};
+} // namespace
+
 void Window::setLanguage(const QString &code) {
-    language = code;
+    prefs.language = code;
     buildMenus();
     refresh();
     updateStatus();
@@ -41,9 +120,11 @@ void Window::buildMenus() {
     recentMenu = menu->addMenu(t("recent"));
     recentMenu->setObjectName("recent");
     connect(recentMenu, &QMenu::aboutToShow, this, &Window::fillRecent);
+    restoreAction = add("restore_drafts", "", [this] { restoreDrafts(); });
+    restoreAction->setVisible(!parked.isEmpty());
     menu->addSeparator();
-    auto saveAction = add("save", "Ctrl+S", [this] { save(current()); }, "document-save");
-    auto saveAs = add("save_as", "Ctrl+Shift+S", [this] { save(current(), true); }, "document-save-as");
+    auto saveAction = add("save", "Ctrl+S", [this] { save(current()); });
+    auto saveAs = add("save_as", "Ctrl+Shift+S", [this] { save(current(), true); });
     add(
         "save_all", "Ctrl+Alt+S",
         [this] {
@@ -62,8 +143,8 @@ void Window::buildMenus() {
     add("close_tab", "Ctrl+W", [this] { closeTab(tabs->currentIndex()); });
     add("exit", "Ctrl+Q", [this] { close(); }, "application-exit");
     menu = menuBar()->addMenu(t("edit"));
-    auto undo = add("undo", "Ctrl+Z", [this] { current()->undo(); }, "edit-undo");
-    auto redo = add("redo", "Ctrl+Y", [this] { current()->redo(); }, "edit-redo");
+    auto undo = add("undo", "Ctrl+Z", [this] { current()->undo(); });
+    auto redo = add("redo", "Ctrl+Y", [this] { current()->redo(); });
     redo->setShortcuts({QKeySequence("Ctrl+Y"), QKeySequence("Ctrl+Shift+Z")});
     menu->addSeparator();
     add("cut", "Ctrl+X", [this] { current()->cut(); }, "edit-cut");
@@ -96,13 +177,14 @@ void Window::buildMenus() {
         "font", "",
         [this] {
             bool ok;
-            auto f = QFontDialog::getFont(&ok, editorFont, this, t("font").remove("…"));
+            auto f = QFontDialog::getFont(&ok, prefs.editorFont, this, t("font").remove("…"));
             if (!ok)
                 return;
-            editorFont = f;
+            prefs.editorFont = f;
             for (int i = 0; i < tabs->count(); ++i) {
                 at(i)->setFont(f);
                 at(i)->zoom = 0;
+                updateTabWidth(at(i));
                 if (!at(i)->deferred.isEmpty())
                     at(i)->deferred["zoom"] = 0;
             }
@@ -121,19 +203,19 @@ void Window::buildMenus() {
         a->setCheckable(true);
         a->setChecked(on);
     };
-    toggle("statusbar", "", showStatus, [this](bool on) {
-        showStatus = on;
+    toggle("statusbar", "", prefs.showStatus, [this](bool on) {
+        prefs.showStatus = on;
         statusBar()->setVisible(on);
         store();
     });
-    toggle("wrap", "Alt+Z", wrap, [this](bool on) {
-        wrap = on;
+    toggle("wrap", "Alt+Z", prefs.wrap, [this](bool on) {
+        prefs.wrap = on;
         for (int i = 0; i < tabs->count(); ++i)
             at(i)->setLineWrapMode(on ? Editor::WidgetWidth : Editor::NoWrap);
         store();
     });
-    toggle("auto_titles", "", autoTitles, [this](bool on) {
-        autoTitles = on;
+    toggle("auto_titles", "", prefs.autoTitles, [this](bool on) {
+        prefs.autoTitles = on;
         for (int i = 0; i < tabs->count(); ++i) {
             auto ed = at(i);
             ed->headingChanged = true;
@@ -145,13 +227,13 @@ void Window::buildMenus() {
         refresh();
         store();
     });
-    toggle("top", "", onTop, [this](bool on) {
-        onTop = on;
+    toggle("top", "", prefs.onTop, [this](bool on) {
+        prefs.onTop = on;
         applyTop();
         store();
     });
-    toggle("translucent", "", translucent, [this](bool on) {
-        translucent = on;
+    toggle("translucent", "", prefs.translucent, [this](bool on) {
+        prefs.translucent = on;
         styleWindow();
         store();
     });
@@ -162,18 +244,29 @@ void Window::buildMenus() {
     for (QString code : {"en", "id"}) {
         auto a = langs->addAction(code == "en" ? "English" : "Bahasa Indonesia");
         a->setCheckable(true);
-        a->setChecked(code == language);
+        a->setChecked(code == prefs.language);
         group->addAction(a);
         connect(a, &QAction::triggered, this, [this, code] { setLanguage(code); });
     }
-    for (auto action : {undo, redo, saveAction, saveAs}) {
+    menu->addSeparator();
+    add("settings", "Ctrl+,", [this] { showSettings(); }, "preferences-system");
+
+    auto addButton = [this](QAction *action, ActionIcon::Shape shape) {
+        action->setIcon(QIcon(new ActionIcon(shape)));
         auto b = new QToolButton;
         b->setAutoRaise(true);
         b->setDefaultAction(action);
-        b->setIconSize(QSize(18, 18));
+        b->setAccessibleName(action->text());
+        b->setIconSize(QSize(20, 20));
+        b->setMinimumSize(32, 32);
         b->setToolTip(action->text() + " (" + action->shortcut().toString() + ")");
         quick->addWidget(b);
-    }
+    };
+    addButton(undo, ActionIcon::Undo);
+    addButton(redo, ActionIcon::Redo);
+    quick->addSpacing(8);
+    addButton(saveAction, ActionIcon::Save);
+    addButton(saveAs, ActionIcon::SaveAs);
     plus->setToolTip(t("new_tab_tip"));
     findText->setPlaceholderText(t("find_ph"));
     replaceText->setPlaceholderText(t("replace_ph"));
@@ -186,20 +279,20 @@ void Window::buildMenus() {
 }
 
 void Window::setOpacity() {
-    int old = opacity;
-    bool was = translucent;
-    translucent = true;
+    int old = prefs.opacity;
+    bool was = prefs.translucent;
+    prefs.translucent = true;
     styleWindow();
     QDialog dialog(this);
     dialog.setWindowTitle(t("opacity").remove("…"));
     auto l = new QVBoxLayout(&dialog);
-    auto label = new QLabel(t("opacity_lbl", QString::number(opacity)));
+    auto label = new QLabel(t("opacity_lbl", QString::number(prefs.opacity)));
     auto sl = new QSlider(Qt::Horizontal);
     sl->setRange(10, 100);
-    sl->setValue(opacity);
+    sl->setValue(prefs.opacity);
     sl->setMinimumWidth(280);
     connect(sl, &QSlider::valueChanged, this, [this, label](int value) {
-        opacity = value;
+        prefs.opacity = value;
         label->setText(t("opacity_lbl", QString::number(value)));
         styleWindow();
     });
@@ -212,8 +305,8 @@ void Window::setOpacity() {
     if (dialog.exec() == QDialog::Accepted) {
         buildMenus();
     } else {
-        opacity = old;
-        translucent = was;
+        prefs.opacity = old;
+        prefs.translucent = was;
         styleWindow();
     }
     store();

@@ -231,6 +231,152 @@ static void checkTabs(const QString &dir) {
     }
 }
 
+static QJsonObject readPrefs(const QString &dir) {
+    QFile file(dir + "/config/settings.json");
+    CHECK(file.open(QIODevice::ReadOnly));
+    return QJsonDocument::fromJson(file.readAll()).object();
+}
+
+static void checkSettingsFailure(const QString &dir) {
+    CHECK(QDir().mkpath(dir));
+    QString error;
+    CHECK(atomicWrite(dir + "/session.json", R"({"tabs":[],"language":"id","opacity":80})", error));
+    CHECK(atomicWrite(dir + "/config", "blocked", error));
+    {
+        Window w(dir);
+        w.current()->insertPlainText("recover me");
+        CHECK(!w.store());
+    }
+    CHECK(QFile::remove(dir + "/config"));
+    Window w(dir);
+    CHECK(w.current()->toPlainText() == "recover me");
+    CHECK(w.store());
+    CHECK(readPrefs(dir)["opacity"] == 80 && readPrefs(dir)["language"] == "id");
+    CHECK(!readMetadata(dir + "/session.json").contains("opacity"));
+}
+
+static void checkSettings(const QString &dir) {
+    CHECK(QDir().mkpath(dir));
+    QString error;
+    const auto file = dir + "/example.md";
+    CHECK(atomicWrite(file, "disk", error));
+    QString key;
+    {
+        Window w(dir);
+        w.show();
+        w.activateWindow();
+        waitMs(60);
+        CHECK(!w.findChild<QWidget *>("settingsPage"));
+        auto view = w.menuBar()->actions().last()->menu();
+        CHECK(view->title().remove('&') == "View");
+        CHECK(view->actions().last()->objectName() == "settings");
+        QStringList actions;
+        for (auto button : w.findChild<QWidget *>("tabrow")->findChildren<QToolButton *>()) {
+            if (auto action = button->defaultAction()) {
+                actions << action->objectName();
+                auto image = button->icon().pixmap(20).toImage();
+                CHECK(!image.isNull() && image.pixelColor(0, 0).alpha() == 0);
+                CHECK(image.pixelColor(image.width() / 2, image.height() / 2).alpha() == 0);
+                CHECK(button->accessibleName() == action->text());
+            }
+        }
+        CHECK(actions == QStringList({"undo", "redo", "save", "save_as"}));
+        CHECK(w.open(file));
+        w.current()->insertPlainText("edited ");
+        auto note = w.newTab();
+        key = note->key;
+        note->insertPlainText("satu dua tiga");
+        auto before = w.size();
+        QKeyEvent settings(QEvent::KeyPress, Qt::Key_Comma, Qt::ControlModifier);
+        QApplication::sendEvent(note, &settings);
+        waitMs(50);
+        auto page = w.findChild<QWidget *>("settingsPage");
+        CHECK(page && page->isVisible() && w.size() == before);
+        QKeyEvent add(QEvent::KeyPress, Qt::Key_N, Qt::ControlModifier);
+        QApplication::sendEvent(QApplication::focusWidget(), &add);
+        CHECK(w.current() == note);
+        auto number = [page](const QString &key, int value) {
+            page->findChild<QSpinBox *>(key)->setValue(value);
+        };
+        number("font_size", 20);
+        CHECK(page->findChild<QLabel *>("fontPreview")->font().pointSize() == 20);
+        CHECK(note->font().pointSize() != 20);
+        number("title_words", 1);
+        number("tab_width", 8);
+        number("autosave", 400);
+        page->findChild<QCheckBox *>("remember_size")->click();
+        number("width", 710);
+        number("height", 405);
+        page->findChild<QCheckBox *>("restore_session")->click();
+        page->findChild<QCheckBox *>("wrap")->click();
+        page->findChild<QComboBox *>("language")->setCurrentIndex(1);
+        page->findChild<QComboBox *>("theme")->setCurrentIndex(2);
+        page->findChild<QPushButton *>("clearHistory")->click();
+        page->findChild<QPushButton *>("applySettings")->click();
+        waitMs(60);
+        CHECK(w.current() == note && note->toPlainText() == "satu dua tiga");
+        CHECK(note->font().pointSize() == 20 && note->lineWrapMode() == Editor::NoWrap);
+        CHECK(note->palette().color(QPalette::Text).lightness() > 150);
+        CHECK(qAbs(note->tabStopDistance() - 8 * QFontMetricsF(note->font()).horizontalAdvance(' ')) <
+              0.1);
+        CHECK(w.findChild<QTabBar *>()->tabText(1) == "satu •");
+        CHECK(w.findChild<QAction *>("settings")->text() == "Pengaturan");
+        w.changeZoom(2);
+        w.findChild<QAction *>("settings")->trigger();
+        w.findChild<QSpinBox *>("padding")->setValue(10);
+        w.findChild<QPushButton *>("applySettings")->click();
+        CHECK(note->zoom == 2 && note->font().pointSize() == 22);
+        CHECK(w.close());
+        auto prefs = readPrefs(dir);
+        CHECK(prefs["theme"] == "dark" && prefs["autosave"] == 400 && !prefs.contains("geometry"));
+        CHECK(!prefs.contains("recent") && !prefs.contains("tabs"));
+        CHECK(readMetadata(dir + "/session.json")["recent"].toArray().isEmpty());
+    }
+    CHECK(atomicWrite(dir + "/config/settings.json", "{", error));
+    for (int i = 0; i < 2; ++i) {
+        Window w(dir);
+        CHECK(w.size() == QSize(710, 405));
+        CHECK(w.findChild<QTabBar *>()->count() == 1 && w.current()->document()->isEmpty());
+        CHECK(w.findChild<QAction *>("restore_drafts")->isVisible());
+        CHECK(w.close());
+        CHECK(QFile::exists(dir + "/" + key + ".txt"));
+        CHECK(readMetadata(dir + "/session.json")["tabs"].toArray().size() == 3);
+    }
+    {
+        Window w(dir);
+        w.show();
+        CHECK(w.open(file));
+        CHECK(w.current()->toPlainText() == "edited disk");
+        CHECK(w.findChild<QTabBar *>()->count() == 1);
+        w.findChild<QAction *>("restore_drafts")->trigger();
+        CHECK(w.current()->key == key && w.current()->toPlainText() == "satu dua tiga");
+        CHECK(!w.findChild<QAction *>("restore_drafts")->isVisible());
+        w.findChild<QAction *>("settings")->trigger();
+        w.findChild<QPushButton *>("resetSettings")->click();
+        w.activateWindow();
+        waitMs(60);
+        CHECK(w.isActiveWindow());
+        QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+        QApplication::sendEvent(w.findChild<QPushButton *>("resetSettings"), &escape);
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        waitMs(60);
+        CHECK(!w.findChild<QWidget *>("settingsPage"));
+        CHECK(w.store() && readPrefs(dir)["theme"] == "dark");
+        w.findChild<QAction *>("settings")->trigger();
+        w.findChild<QPushButton *>("resetSettings")->click();
+        w.findChild<QPushButton *>("applySettings")->click();
+        CHECK(w.close());
+        CHECK(readPrefs(dir)["theme"] == "system" && readPrefs(dir)["restoreSession"].toBool());
+    }
+    {
+        Window w(dir);
+        CHECK(w.current()->key == key && w.current()->toPlainText() == "satu dua tiga");
+        CHECK(w.findChild<QTabBar *>()->tabText(w.findChild<QTabBar *>()->currentIndex()) ==
+              "satu dua •");
+        CHECK(w.close());
+    }
+}
+
 static void checkSearchAndRecent(const QString &dir) {
     CHECK(QDir().mkpath(dir));
     auto path = dir + "/a.txt";
@@ -279,7 +425,8 @@ static void checkSearchAndRecent(const QString &dir) {
         recent->actions().last()->trigger();
         CHECK(w.store());
         auto state = readMetadata(dir + "/session.json");
-        CHECK(!state["rememberRecent"].toBool() && state["recent"].toArray().isEmpty());
+        CHECK(!readPrefs(dir)["rememberRecent"].toBool(true) && !state.contains("rememberRecent") &&
+              state["recent"].toArray().isEmpty());
     }
 }
 
@@ -322,7 +469,7 @@ static void checkKeys(const QString &dir) {
     QTimer::singleShot(0, [] { choice(QMessageBox::Discard); });
     press(Qt::Key_W);
     CHECK(bar->count() == 1);
-    CHECK(w.findChild<QAction*>("reopen")->isEnabled());
+    CHECK(w.findChild<QAction *>("reopen")->isEnabled());
     w.activateWindow();
     waitMs(60);
     CHECK(w.isActiveWindow());
@@ -338,6 +485,8 @@ int main(int argc, char **argv) {
     CHECK(tmp.isValid());
     checkEditor(tmp.path());
     checkTabs(tmp.path() + "/tabs");
+    checkSettingsFailure(tmp.path() + "/blocked");
+    checkSettings(tmp.path() + "/settings");
     checkKeys(tmp.path() + "/keys");
     checkSearchAndRecent(tmp.path() + "/search");
     checkAutosave(tmp.path() + "/autosave");

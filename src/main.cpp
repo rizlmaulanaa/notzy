@@ -39,10 +39,9 @@ static void deliver(Window &win, const QDir &inbox) {
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     app.setApplicationName("Notzy");
-    app.setApplicationVersion("1.2.0");
+    app.setApplicationVersion("1.3.0");
     app.setDesktopFileName("notzy");
-    auto dir =
-        QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/notzy/session";
+    auto dir = QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/notzy/session";
     QDir inbox(dir + "/requests");
     if (!inbox.mkpath(".") || ::chmod(QFile::encodeName(dir), 0700) != 0) {
         QMessageBox::critical(nullptr, "Notzy", "Cannot create private session directory: " + dir);
@@ -66,7 +65,7 @@ int main(int argc, char **argv) {
             return 0;
         paths.clear();
     }
-    Window win(dir);
+    Window win(dir, QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/notzy");
     QFileSystemWatcher watcher;
     QTimer fallback;
     auto receive = [&] { deliver(win, inbox); };

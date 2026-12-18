@@ -2,6 +2,7 @@
 #include "storage.h"
 #include <QFuture>
 #include <QFutureWatcher>
+#include <QJsonArray>
 #include <QMainWindow>
 #include <QPlainTextEdit>
 #include <QSet>
@@ -35,9 +36,21 @@ class Editor : public QPlainTextEdit {
     void track(int pos, int removed, int added);
 };
 
+struct Preferences {
+    QString language = "en", theme = "system";
+    QFont editorFont{"Noto Sans Mono", 11};
+    int opacity = 55, titleWords = 2, titleLength = 14, tabWidth = 4, padding = 6, autosave = 800;
+    int width = 887, height = 505;
+    bool translucent = true, wrap = true, showStatus = true;
+    bool autoTitles = true, rememberRecent = true, onTop = false;
+    bool restoreSession = true, rememberSize = true;
+    static Preferences fromJson(const QJsonObject &data);
+    QByteArray serialize(const QByteArray &geometry) const;
+};
+
 class Window : public QMainWindow {
   public:
-    explicit Window(const QString &session);
+    explicit Window(const QString &session, const QString &config = {});
     Editor *current() const;
     Editor *newTab(const QString &text = {}, const QString &path = {}, bool select = true);
     bool open(const QString &path);
@@ -58,7 +71,18 @@ class Window : public QMainWindow {
     bool eventFilter(QObject *, QEvent *) override;
 
   private:
-    QString dir, language = "en", lastError;
+    QString dir, configDir, lastError;
+    Preferences prefs;
+    QByteArray lastSettings, writtenSettings;
+    QJsonArray parked;
+    QAction *restoreAction = nullptr;
+    QStackedWidget *pages;
+    void showSettings();
+    void applySettings(const Preferences &next);
+    void loadSettings(const QJsonObject &legacy);
+    void updateTabWidth(Editor *ed);
+    void restoreDrafts();
+    Editor *addDeferred(const QJsonObject &item);
     QByteArray lastState;
     QJsonObject strings;
     QSet<QString> cached, opening;
@@ -69,7 +93,6 @@ class Window : public QMainWindow {
     QByteArray writtenState;
     bool restoring = false;
     QTimer idle, deadline, titleDelay, findDelay;
-    bool autoTitles = true, rememberRecent = true, onTop = false;
     QStringList recent;
     struct ClosedTab {
         QString path, text, encoding, stamp;
@@ -97,9 +120,6 @@ class Window : public QMainWindow {
     QTextCursor scope;
     QLabel *matchCount;
     QCheckBox *wrapSearch, *selectionOnly;
-    QFont editorFont{"Noto Sans Mono", 11};
-    int opacity = 55;
-    bool translucent = true, wrap = true, showStatus = true;
     QTabBar *tabs;
     QStackedWidget *stack;
     QToolButton *plus, *replaceOne, *replaceAll;
@@ -117,6 +137,7 @@ class Window : public QMainWindow {
     void activate();
     void closeTab(int i);
     void remove(int i);
+    void removePlaceholder(Editor *ed);
     void find(bool backward = false);
     void replace(bool all);
     QTextDocument::FindFlags flags() const;

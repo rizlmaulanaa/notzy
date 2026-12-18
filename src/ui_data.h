@@ -80,7 +80,39 @@ constexpr char labels[] = R"notzy({
     "selection_only": "In selection",
     "search_busy": "Searching…",
     "search_fail": "Could not read {0} tab(s).",
-    "closed_hint": "Discarded text can be reopened in this window until the history fills or Notzy exits."
+    "closed_hint": "Discarded text can be reopened in this window until the history fills or Notzy exits.",
+    "settings": "Settings",
+    "appearance": "Appearance",
+    "theme": "App theme",
+    "system": "System",
+    "light": "Light",
+    "dark": "Dark",
+    "font_family": "Font family",
+    "font_size": "Font size",
+    "preview": "The quick brown fox jumps over the lazy dog. 0123456789",
+    "editor": "Editor",
+    "title_words": "Maximum words in a draft title",
+    "title_length": "Maximum title length",
+    "tab_width": "Tab width in spaces",
+    "padding": "Left padding",
+    "autosave": "Save drafts after typing stops",
+    "startup": "Startup",
+    "restore_session": "Restore previous session",
+    "restore_hint": "When off, start with a blank tab. Unsaved drafts remain available under File → Restore drafts.",
+    "restore_drafts": "Restore drafts",
+    "parked_conflict": "This file has unsaved changes. Use File → Restore drafts first.",
+    "remember_size": "Remember window size and position",
+    "width": "Startup width",
+    "height": "Startup height",
+    "privacy": "Privacy",
+    "about": "About Notzy",
+    "shortcuts": "Keyboard shortcuts",
+    "switch_tabs": "Next / previous tab",
+    "number_tabs": "Select a tab / last tab",
+    "reset": "Reset to defaults",
+    "cancel": "Cancel",
+    "apply": "Apply",
+    "clear_hint": "History will be cleared when you apply."
   },
   "id": {
     "untitled": "Tanpa judul",
@@ -161,7 +193,39 @@ constexpr char labels[] = R"notzy({
     "selection_only": "Dalam pilihan",
     "search_busy": "Mencari…",
     "search_fail": "Gagal membaca {0} tab.",
-    "closed_hint": "Teks yang dibuang dapat dibuka kembali di jendela ini sampai riwayat penuh atau Notzy ditutup."
+    "closed_hint": "Teks yang dibuang dapat dibuka kembali di jendela ini sampai riwayat penuh atau Notzy ditutup.",
+    "settings": "Pengaturan",
+    "appearance": "Tampilan",
+    "theme": "Tema aplikasi",
+    "system": "Sistem",
+    "light": "Terang",
+    "dark": "Gelap",
+    "font_family": "Jenis huruf",
+    "font_size": "Ukuran huruf",
+    "preview": "Draf baru untuk hari ini. Aa Bb Cc 0123456789",
+    "editor": "Editor",
+    "title_words": "Maksimum kata pada judul draf",
+    "title_length": "Panjang maksimum judul",
+    "tab_width": "Lebar Tab dalam spasi",
+    "padding": "Jarak tepi kiri",
+    "autosave": "Simpan draf setelah berhenti mengetik",
+    "startup": "Saat aplikasi dibuka",
+    "restore_session": "Pulihkan sesi sebelumnya",
+    "restore_hint": "Jika dimatikan, mulai dengan tab kosong. Draf tersimpan bisa dibuka melalui File → Pulihkan draf.",
+    "restore_drafts": "Pulihkan draf",
+    "parked_conflict": "File ini memiliki perubahan. Pilih File → Pulihkan draf terlebih dahulu.",
+    "remember_size": "Ingat ukuran dan posisi jendela",
+    "width": "Lebar awal",
+    "height": "Tinggi awal",
+    "privacy": "Privasi",
+    "about": "Tentang Notzy",
+    "shortcuts": "Pintasan keyboard",
+    "switch_tabs": "Tab berikutnya / sebelumnya",
+    "number_tabs": "Pilih tab / tab terakhir",
+    "reset": "Kembalikan bawaan",
+    "cancel": "Batal",
+    "apply": "Terapkan",
+    "clear_hint": "Riwayat akan dihapus saat pengaturan diterapkan."
   }
 })notzy";
 constexpr char separators[] = R"notzy(
@@ -171,7 +235,7 @@ QWidget#shadow { background: qlineargradient(x1:0, y1:0, x2:0, y2:1,
                  stop:0 rgba(0, 0, 0, 70), stop:1 rgba(0, 0, 0, 0)); }
 QStatusBar { border-top: 1px solid rgba(255, 255, 255, 22); }
 QWidget#findbar { border-top: 1px solid rgba(255, 255, 255, 22); }
-QPlainTextEdit { padding-left: 6px; }
+QPlainTextEdit { padding-left: %1px; }
 )notzy";
 constexpr char glass[] = R"notzy(
 QMainWindow { background: transparent; }

@@ -16,6 +16,19 @@ bool Window::selectPath(const QString &path) {
             remember(path);
             return true;
         }
+    for (int i = 0; i < parked.size(); ++i) {
+        if (parked.at(i).toObject()["path"] == path) {
+            auto item = parked.takeAt(i).toObject();
+            restoreAction->setVisible(!parked.isEmpty());
+            auto blank = current();
+            auto ed = addDeferred(item);
+            tabs->setCurrentIndex(indexOf(ed));
+            removePlaceholder(blank);
+            arrangePins();
+            remember(path);
+            return true;
+        }
+    }
     return false;
 }
 
@@ -39,7 +52,7 @@ void Window::requestOpen(const QString &file) {
     };
     opening.insert(path);
     auto watcher = new QFutureWatcher<Result>(this);
-    statusBar()->showMessage((language == "id" ? "Membuka " : "Opening ") + info.fileName() + "…");
+    statusBar()->showMessage((prefs.language == "id" ? "Membuka " : "Opening ") + info.fileName() + "…");
     connect(watcher, &QFutureWatcher<Result>::finished, this, [this, watcher, path] {
         auto result = watcher->result();
         watcher->deleteLater();
@@ -73,10 +86,13 @@ bool Window::open(const QString &file) {
     return true;
 }
 
+void Window::removePlaceholder(Editor *ed) {
+    if (ed && !ed->pinned && ed->deferred.isEmpty() && ed->path.isEmpty() && ed->document()->isEmpty())
+        remove(indexOf(ed));
+}
+
 void Window::opened(const QString &path, const Document &doc) {
-    if (auto c = current();
-        c && !c->pinned && c->deferred.isEmpty() && c->path.isEmpty() && c->document()->isEmpty())
-        remove(tabs->currentIndex());
+    removePlaceholder(current());
     auto ed = newTab(doc.text, path);
     ed->encoding = doc.encoding;
     ed->crlf = doc.crlf;
@@ -103,6 +119,11 @@ bool Window::save(Editor *ed, bool as) {
     for (int i = 0; i < tabs->count(); ++i)
         if (at(i) != ed && at(i)->path == target) {
             QMessageBox::warning(this, "Notzy", t("in_use"));
+            return false;
+        }
+    for (const auto &entry : std::as_const(parked))
+        if (entry.toObject()["path"] == target) {
+            QMessageBox::warning(this, "Notzy", t("parked_conflict"));
             return false;
         }
     auto expected = stamp(target);
@@ -132,22 +153,43 @@ bool Window::save(Editor *ed, bool as) {
 struct Snapshot {
     QString dir;
     QHash<QString, QString> drafts;
-    QByteArray metadata;
+    QString configDir;
+    QByteArray metadata, settings;
     QSet<QString> obsolete;
     QString write() const {
         QString error;
         for (auto it = drafts.cbegin(); it != drafts.cend(); ++it)
             if (!atomicWrite(dir + "/" + it.key() + ".txt", it.value().toUtf8(), error))
                 return error;
-        if (!metadata.isEmpty() && (!atomicWrite(dir + "/session.json", metadata, error) ||
-                                    !atomicWrite(dir + "/session.json.bak", metadata, error)))
+        QString configError;
+        if (!settings.isEmpty()) {
+            auto path = configDir + "/settings.json";
+            if (!QDir().mkpath(configDir))
+                configError = configDir;
+            else if (!atomicWrite(path, settings, configError) ||
+                     !atomicWrite(path + ".bak", settings, configError))
+                configError = path + " — " + configError;
+        }
+        // Keep the old, combined format until migration succeeds. Draft
+        // recovery must still work with an unwritable configuration directory.
+        auto index = metadata;
+        if (!configError.isEmpty() && !metadata.isEmpty() &&
+            !QFile::exists(configDir + "/settings.json")) {
+            auto combined = QJsonDocument::fromJson(settings).object();
+            const auto session = QJsonDocument::fromJson(metadata).object();
+            for (auto it = session.begin(); it != session.end(); ++it)
+                combined.insert(it.key(), it.value());
+            index = QJsonDocument(combined).toJson();
+        }
+        if (!index.isEmpty() && (!atomicWrite(dir + "/session.json", index, error) ||
+                                 !atomicWrite(dir + "/session.json.bak", index, error)))
             return error;
         for (const auto &id : obsolete) {
             QFile f(dir + "/" + id + ".txt");
             if (f.exists() && !f.remove())
                 return f.errorString();
         }
-        return {};
+        return configError;
     }
 };
 
@@ -172,6 +214,7 @@ bool Window::finishWrite() {
     if (!error.isEmpty()) {
         lastError = error;
         lastState.clear();
+        lastSettings.clear();
         statusBar()->showMessage(t("session_error", lastError));
         deadline.start();
         return false;
@@ -180,6 +223,7 @@ bool Window::finishWrite() {
         statusBar()->clearMessage();
     lastError.clear();
     lastState = writtenState;
+    lastSettings = writtenSettings;
     for (const auto &key : previousIds - writtenIds)
         cached.remove(key);
     cached.unite(writtenIds);
@@ -206,7 +250,7 @@ bool Window::writeSession(bool background) {
             // The snapshot remains the source of truth until this tab is opened.
             auto item = ed->deferred;
             item["pinned"] = ed->pinned;
-            if (!autoTitles)
+            if (!prefs.autoTitles)
                 item.remove("title");
             entries.append(item);
             if (cached.contains(ed->key))
@@ -224,7 +268,7 @@ bool Window::writeSession(bool background) {
         entries.append(
             QJsonObject{{"id", ed->key},
                         {"path", ed->path},
-                        {"title", autoTitles && ed->path.isEmpty() ? ed->firstLine() : QString()},
+                        {"title", prefs.autoTitles && ed->path.isEmpty() ? ed->firstLine() : QString()},
                         {"pinned", ed->pinned},
                         {"modified", modified},
                         {"cursor", ed->textCursor().position()},
@@ -234,25 +278,29 @@ bool Window::writeSession(bool background) {
                         {"crlf", ed->crlf},
                         {"stamp", ed->diskStamp}});
     }
+    for (auto value : std::as_const(parked)) {
+        auto item = value.toObject();
+        item["parked"] = true;
+        if (!prefs.autoTitles)
+            item.remove("title");
+        entries.append(item);
+        writtenIds.insert(item["id"].toString());
+    }
     QJsonObject state{{"tabs", entries},
                       {"current", tabs->currentIndex()},
-                      {"font", editorFont.toString()},
-                      {"wrap", wrap},
-                      {"translucent", translucent},
-                      {"opacity", opacity},
-                      {"statusbar", showStatus},
-                      {"language", language},
-                      {"geometry", QString::fromLatin1(saveGeometry().toBase64())},
-                      {"autoTitles", autoTitles},
-                      {"rememberRecent", rememberRecent},
                       {"recent", QJsonArray::fromStringList(recent)},
-                      {"onTop", onTop},
-                      {"version", 2}};
+                      {"version", 3}};
+    writtenSettings = prefs.serialize(prefs.rememberSize ? saveGeometry() : QByteArray());
+    if (writtenSettings != lastSettings) {
+        snap.configDir = configDir;
+        snap.settings = writtenSettings;
+    }
     writtenState = QJsonDocument(state).toJson();
     if (writtenState != lastState)
         snap.metadata = writtenState;
     snap.obsolete = cached - writtenIds;
-    if (snap.drafts.isEmpty() && snap.obsolete.isEmpty() && snap.metadata.isEmpty())
+    if (snap.drafts.isEmpty() && snap.obsolete.isEmpty() && snap.metadata.isEmpty() &&
+        snap.settings.isEmpty())
         return true;
     writing = true;
     writer.setFuture(QtConcurrent::run([snap] { return snap.write(); }));
@@ -264,10 +312,8 @@ void Window::load() {
     bool recovery = state.isEmpty() && QFile::exists(dir + "/session.json");
     if (state.isEmpty())
         state = readMetadata(dir + "/session.json.bak");
-    autoTitles = state["autoTitles"].toBool(true);
-    onTop = state["onTop"].toBool();
-    rememberRecent = state["rememberRecent"].toBool(true);
-    if (rememberRecent)
+    loadSettings(state);
+    if (prefs.rememberRecent)
         for (const auto &value : state["recent"].toArray()) {
             auto path = value.toString();
             if (QDir::isAbsolutePath(path) && !recent.contains(path))
@@ -275,26 +321,8 @@ void Window::load() {
             if (recent.size() == 20)
                 break;
         }
-    language = state["language"] == "id" ? "id" : "en";
-    if (state["font"].isString())
-        editorFont.fromString(state["font"].toString());
-    wrap = state["wrap"].toBool(true);
-    translucent = state["translucent"].toBool(true);
-    showStatus = state["statusbar"].toBool(true);
-    opacity = qBound(10, state["opacity"].toInt(55), 100);
-    const auto geometry = QByteArray::fromBase64(state["geometry"].toString().toLatin1());
-    if (!restoreGeometry(geometry) && !geometry.isEmpty()) {
-        // Qt can reject a saved geometry after a screen or scaling change.
-        // Recover the normal client size, without forcing the old position.
-        QDataStream stream(geometry);
-        quint32 magic;
-        quint16 major, minor;
-        QRect frame, normal;
-        stream >> magic >> major >> minor >> frame >> normal;
-        if (stream.status() == QDataStream::Ok && magic == 0x01d9d0cb && major <= 3 && normal.isValid())
-            resize(normal.size().boundedTo(screen()->availableGeometry().size()));
-    }
     auto entries = state["tabs"].toArray();
+    const int indexed = entries.size();
     QSet<QString> known;
     for (auto item : entries)
         known.insert(item.toObject()["id"].toString());
@@ -335,12 +363,21 @@ void Window::load() {
             recovery = true;
             continue;
         }
-        auto ed = newTab({}, path, false);
-        ed->key = key;
-        ed->pinned = item["pinned"].toBool();
-        ed->heading = autoTitles ? item["title"].toString() : QString();
-        ed->deferred = item;
-        ed->pending = false;
+        item.remove("parked");
+        if (!prefs.restoreSession && i < indexed && !recovery) {
+            // Keep only drafts. Clean files can be opened from disk.
+            QFileInfo info(draft);
+            if (!path.isEmpty() && !item["modified"].toBool())
+                continue;
+            if (path.isEmpty() && !item["pinned"].toBool() && info.isFile() && !info.isSymLink() &&
+                info.size() == 0) {
+                cached.insert(key); // retire this empty placeholder after the index is committed
+                continue;
+            }
+            parked.append(item);
+            continue;
+        }
+        addDeferred(item);
     }
     if (tabs->count()) {
         QSignalBlocker blocker(tabs);
@@ -351,6 +388,33 @@ void Window::load() {
     }
     if (recovery)
         statusBar()->showMessage(t("recovery", dir));
+}
+
+Editor *Window::addDeferred(const QJsonObject &item) {
+    QScopedValueRollback<bool> guard(restoring, true);
+    auto ed = newTab({}, item["path"].toString(), false);
+    ed->key = item["id"].toString();
+    ed->pinned = item["pinned"].toBool();
+    ed->heading = prefs.autoTitles ? item["title"].toString() : QString();
+    ed->deferred = item;
+    ed->pending = false;
+    return ed;
+}
+
+void Window::restoreDrafts() {
+    if (parked.isEmpty())
+        return;
+    auto blank = current();
+    const int first = tabs->count();
+    for (const auto &value : std::as_const(parked))
+        addDeferred(value.toObject());
+    parked = {};
+    restoreAction->setVisible(false);
+    tabs->setCurrentIndex(first);
+    removePlaceholder(blank);
+    arrangePins();
+    refresh();
+    store();
 }
 
 bool Window::materialize(Editor *ed) {
@@ -398,6 +462,7 @@ bool Window::materialize(Editor *ed) {
     ed->document()->setModified(hasDraft && (!ed->path.isEmpty() || !doc.text.isEmpty()));
     ed->zoom = qBound(-8, item["zoom"].toInt(), 40);
     ed->zoomIn(ed->zoom);
+    updateTabWidth(ed);
     auto c = ed->textCursor();
     c.setPosition(qBound(0, item["cursor"].toInt(), ed->document()->characterCount() - 1));
     ed->setTextCursor(c);

@@ -9,6 +9,11 @@ rm -rf "$DATA/notzy/app"
 if command -v kwriteconfig6 >/dev/null; then
   kwriteconfig6 --file kglobalshortcutsrc --group services --group notzy.desktop --key _launch --delete
 fi
-[ "${1:-}" = "--purge" ] && rm -rf "$DATA/notzy"
+if [[ "${1:-}" == "--purge" ]]; then
+  rm -rf "$DATA/notzy"
+  config="${XDG_CONFIG_HOME:-$HOME/.config}/notzy"
+  rm -f "$config/settings.json" "$config/settings.json.bak"
+  rmdir "$config" 2>/dev/null || true
+fi
 command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
 echo "Notzy removed."

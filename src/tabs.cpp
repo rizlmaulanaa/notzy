@@ -50,13 +50,14 @@ static QString shortened(const QString &name, int length) {
 QString Window::title(Editor *ed) const {
     if (!ed->path.isEmpty())
         return QFileInfo(ed->path).fileName();
-    if (autoTitles && !ed->firstLine().isEmpty())
-        return shortened(ed->heading.simplified().section(' ', 0, 1), 14);
+    if (prefs.autoTitles && !ed->firstLine().isEmpty())
+        return shortened(ed->heading.simplified().section(' ', 0, prefs.titleWords - 1),
+                         prefs.titleLength);
     return t("untitled");
 }
 
 QString Window::suggestedName(Editor *ed) const {
-    QString stem = autoTitles ? ed->firstLine().simplified() : QString();
+    QString stem = prefs.autoTitles ? ed->firstLine().simplified() : QString();
     static const QRegularExpression invalid(R"bad([\\/:*?"<>|\p{Cc}\p{Cf}])bad");
     stem.replace(invalid, "_");
     stem.remove(QRegularExpression("^\\.+|[. ]+$"));
@@ -74,7 +75,7 @@ QString Window::suggestedName(Editor *ed) const {
 }
 
 void Window::remember(const QString &path) {
-    if (!rememberRecent || path.isEmpty() || !QFileInfo(path).isFile())
+    if (!prefs.rememberRecent || path.isEmpty() || !QFileInfo(path).isFile())
         return;
     recent.removeAll(path);
     recent.prepend(path);
@@ -107,9 +108,9 @@ void Window::fillRecent() {
     });
     auto keep = recentMenu->addAction(t("remember"));
     keep->setCheckable(true);
-    keep->setChecked(rememberRecent);
+    keep->setChecked(prefs.rememberRecent);
     connect(keep, &QAction::triggered, this, [this](bool on) {
-        rememberRecent = on;
+        prefs.rememberRecent = on;
         if (!on)
             recent.clear();
         store();
@@ -146,6 +147,7 @@ void Window::duplicate(Editor *ed) {
     copy->document()->setModified(!copy->document()->isEmpty());
     copy->zoom = ed->zoom;
     copy->zoomIn(copy->zoom);
+    updateTabWidth(copy);
     auto cursor = copy->textCursor();
     cursor.setPosition(ed->textCursor().position());
     copy->setTextCursor(cursor);
@@ -216,6 +218,7 @@ void Window::reopen() {
     setPin(ed, saved.pinned);
     ed->zoom = saved.zoom;
     ed->zoomIn(saved.zoom);
+    updateTabWidth(ed);
     auto cursor = ed->textCursor();
     cursor.setPosition(qBound(0, saved.cursor, ed->document()->characterCount() - 1));
     ed->setTextCursor(cursor);
@@ -318,7 +321,7 @@ void Window::tabMenu(const QPoint &point) {
 
 void Window::applyTop() {
     bool visible = isVisible();
-    setWindowFlag(Qt::WindowStaysOnTopHint, onTop);
+    setWindowFlag(Qt::WindowStaysOnTopHint, prefs.onTop);
     if (visible)
         show();
 }

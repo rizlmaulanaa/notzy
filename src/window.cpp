@@ -6,7 +6,6 @@
 Editor::Editor(const QString &text, const QFont &font, bool wrap)
     : key(QUuid::createUuid().toString(QUuid::Id128)) {
     setFrameShape(NoFrame);
-    setTabStopDistance(4 * fontMetrics().horizontalAdvance(' '));
     setFont(font);
     setLineWrapMode(wrap ? WidgetWidth : NoWrap);
     setPlainText(text);
@@ -50,7 +49,7 @@ int Editor::characters(int start, int end) const {
 }
 
 QString Window::t(const QString &key, const QString &a, const QString &b) const {
-    return strings[language].toObject()[key].toString(key).replace("{1}", b).replace("{0}", a);
+    return strings[prefs.language].toObject()[key].toString(key).replace("{1}", b).replace("{0}", a);
 }
 
 static QIcon icon(const QString &name, const QString &fallback = {}) {
@@ -64,9 +63,10 @@ static QToolButton *button(const QString &name, const QString &fallback = {}) {
     return b;
 }
 
-Window::Window(const QString &session) : dir(session) {
+Window::Window(const QString &session, const QString &config)
+    : dir(session), configDir(config.isEmpty() ? session + "/config" : config) {
     strings = QJsonDocument::fromJson(labels).object();
-    resize(900, 620);
+    auto central = new QWidget;
     setWindowIcon(icon("notzy", "accessories-text-editor"));
     tabs = new QTabBar;
     tabs->setDocumentMode(true);
@@ -90,7 +90,7 @@ Window::Window(const QString &session) : dir(session) {
     titleDelay.setInterval(120);
     connect(&titleDelay, &QTimer::timeout, this, &Window::refresh);
     for (int n = 1; n <= 9; n++) {
-        auto key = new QShortcut(QKeySequence(QString("Ctrl+%1").arg(n)), this);
+        auto key = new QShortcut(QKeySequence(QString("Ctrl+%1").arg(n)), central);
         connect(key, &QShortcut::activated, this, [this, n] {
             const int i = n == 9 ? tabs->count() - 1 : n - 1;
             if (i < tabs->count())
@@ -113,7 +113,6 @@ Window::Window(const QString &session) : dir(session) {
     tl->addLayout(quick);
     stack = new QStackedWidget;
     buildFind();
-    auto central = new QWidget;
     central->setObjectName("central");
     auto layout = new QVBoxLayout(central);
     layout->setContentsMargins(0, 0, 0, 0);
@@ -130,7 +129,9 @@ Window::Window(const QString &session) : dir(session) {
     shadow->setAttribute(Qt::WA_StyledBackground);
     shadow->setAttribute(Qt::WA_TransparentForMouseEvents);
     layout->addWidget(findBar);
-    setCentralWidget(central);
+    pages = new QStackedWidget;
+    pages->addWidget(central);
+    setCentralWidget(pages);
 
     pos = new QLabel;
     chars = new QLabel;
@@ -145,7 +146,6 @@ Window::Window(const QString &session) : dir(session) {
         label->setContentsMargins(12, 0, 12, 0);
         statusBar()->addPermanentWidget(label);
     }
-    idle.setInterval(800);
     deadline.setInterval(5000);
     for (auto timer : {&idle, &deadline}) {
         timer->setSingleShot(true);
@@ -161,13 +161,13 @@ Window::Window(const QString &session) : dir(session) {
     restoring = false;
     buildMenus();
     styleWindow();
-    if (onTop)
+    if (prefs.onTop)
         applyTop();
-    statusBar()->setVisible(showStatus);
+    statusBar()->setVisible(prefs.showStatus);
     if (!tabs->count())
         newTab();
     for (int step : {-1, 1}) {
-        auto key = new QShortcut(QKeySequence(step == 1 ? "Ctrl+Tab" : "Ctrl+Shift+Tab"), this);
+        auto key = new QShortcut(QKeySequence(step == 1 ? "Ctrl+Tab" : "Ctrl+Shift+Tab"), central);
         connect(key, &QShortcut::activated, this, [this, step] {
             int n = tabs->count();
             if (n)
@@ -183,10 +183,38 @@ void Window::resizeEvent(QResizeEvent *e) {
 }
 
 void Window::styleWindow() {
-    setAttribute(Qt::WA_TranslucentBackground, translucent);
-    setStyleSheet(
-        (translucent ? QString(glass).arg(int(std::nearbyint(opacity * 255.0 / 100))) : QString()) +
-        separators);
+    setAttribute(Qt::WA_TranslucentBackground, prefs.translucent);
+    static const QPalette systemPalette = QApplication::palette();
+    QPalette colors = systemPalette;
+    const bool light = prefs.theme == "light" ||
+                       (prefs.theme == "system" && colors.color(QPalette::Window).lightness() > 127);
+    if (prefs.theme != "system") {
+        const QColor bg(light ? "#f4f5f7" : "#202228"), fg(light ? "#1c2027" : "#eef0f3");
+        for (auto role :
+             {QPalette::Window, QPalette::Button, QPalette::AlternateBase, QPalette::ToolTipBase})
+            colors.setColor(role, bg);
+        colors.setColor(QPalette::Base, light ? QColor("#ffffff") : QColor("#181a1e"));
+        for (auto role :
+             {QPalette::WindowText, QPalette::ButtonText, QPalette::Text, QPalette::ToolTipText}) {
+            colors.setColor(role, fg);
+            colors.setColor(QPalette::Disabled, role, QColor("#83868d"));
+        }
+        colors.setColor(QPalette::PlaceholderText, QColor("#85888e"));
+        colors.setColor(QPalette::Highlight, QColor("#1976bb"));
+        colors.setColor(QPalette::HighlightedText, Qt::white);
+    }
+    if (colors != QApplication::palette())
+        QApplication::setPalette(colors);
+    auto background = prefs.translucent
+                          ? QString(glass).arg(int(std::nearbyint(prefs.opacity * 255.0 / 100)))
+                          : QString();
+    if (light)
+        background.replace("24, 26, 30,", "248, 249, 252,").replace("255, 255, 255,", "0, 0, 0,");
+    setStyleSheet(background + QString(separators).arg(prefs.padding));
+}
+
+void Window::updateTabWidth(Editor *ed) {
+    ed->setTabStopDistance(prefs.tabWidth * QFontMetricsF(ed->font()).horizontalAdvance(' '));
 }
 
 Editor *Window::at(int i) const { return static_cast<Editor *>(tabs->tabData(i).value<QObject *>()); }
@@ -194,11 +222,12 @@ Editor *Window::at(int i) const { return static_cast<Editor *>(tabs->tabData(i).
 Editor *Window::current() const { return at(tabs->currentIndex()); }
 
 Editor *Window::newTab(const QString &text, const QString &path, bool select) {
-    auto ed = new Editor(text, editorFont, wrap);
+    auto ed = new Editor(text, prefs.editorFont, prefs.wrap);
+    updateTabWidth(ed);
     ed->path = path;
     ed->viewport()->installEventFilter(this);
     connect(ed, &QPlainTextEdit::textChanged, this, [this, ed] {
-        if (autoTitles && ed->path.isEmpty())
+        if (prefs.autoTitles && ed->path.isEmpty())
             titleDelay.start();
         if (ed == current() && findBar->isVisible())
             findDelay.start();
@@ -227,7 +256,7 @@ void Window::refresh() {
         QString name = (ed->pinned ? QString("◆ ") : QString()) + title(ed) + (ed->dirty() ? " •" : "");
         tabs->setTabText(i, QString(name).replace("&", "&&"));
         auto tooltip = ed->path.isEmpty()
-                           ? (autoTitles && !ed->heading.isEmpty() ? ed->heading : title(ed))
+                           ? (prefs.autoTitles && !ed->heading.isEmpty() ? ed->heading : title(ed))
                            : ed->path;
         tabs->setTabToolTip(i, Qt::convertFromPlainText(tooltip));
         if (ed == current())
@@ -263,7 +292,7 @@ void Window::updateStatus() {
     auto n = QString::number(ed->characters(0, ed->document()->characterCount() - 1));
     auto selected = ed->characters(c.selectionStart(), c.selectionEnd());
     chars->setText(selected ? t("sel_chars", QString::number(selected), n) : t("chars", n));
-    auto base = qMax(1., editorFont.pointSizeF());
+    auto base = qMax(1., prefs.editorFont.pointSizeF());
     zoom->setText(QString::number(qRound((base + ed->zoom) / base * 100)) + "%");
     eol->setText(ed->crlf ? "Windows (CRLF)" : "Unix (LF)");
     encoding->setText(ed->encoding);
@@ -275,10 +304,12 @@ void Window::changeZoom(int delta) {
         return;
     if (!delta)
         delta = -ed->zoom;
-    if (ed->zoom + delta < -8 || ed->zoom + delta > 40)
+    if (prefs.editorFont.pointSizeF() + ed->zoom + delta < 1 || ed->zoom + delta < -8 ||
+        ed->zoom + delta > 40)
         return;
     ed->zoomIn(delta);
     ed->zoom += delta;
+    updateTabWidth(ed);
     updateStatus();
     idle.start();
 }

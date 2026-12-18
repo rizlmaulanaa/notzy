@@ -3,7 +3,7 @@ CXXFLAGS ?= -O2
 QT := Qt6Widgets Qt6Concurrent
 COMPILE = $(CXX) -std=c++17 -Wall -Wextra -fPIC $(CXXFLAGS) $(shell pkg-config --cflags $(QT)) -Isrc
 LIBS = $(shell pkg-config --libs $(QT))
-OBJECTS = build/window.o build/tabs.o build/search.o build/controls.o build/session.o build/storage.o
+OBJECTS = build/window.o build/tabs.o build/search.o build/controls.o build/settings.o build/session.o build/storage.o
 
 .PHONY: all clean test package
 all: build/notzy
